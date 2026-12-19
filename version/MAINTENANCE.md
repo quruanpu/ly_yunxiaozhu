@@ -1,5 +1,14 @@
 # L5 版本维护层 · 维护手册
 
+| 项 | 信息 |
+|---|---|
+| 企业 | 乐药集团 |
+| 公司 | 重庆央拓 |
+| 部门 | 运营部 |
+| 作者 | 刘蕊成 |
+| 历史版本 | leyao_seed_skill（2026年08月）、Leyao_Bot_Skill（2026年10月）|
+| 最近更新 | 2026年11月17日 |
+
 > L5 的唯一操作手册。版本事实见同目录 `VERSION.md`（eval 从那里读版本号）；构建与维护原则见同目录 `PRINCIPLES.md`。
 > 本层**只读不改**：运行时 agent 不写本目录；所有变更由维护者人工执行并同步三处版本。
 > 本文只描述**技能本身**的结构与**目标机器上通用**的目录形态，不记录任何一台机器的安装状态、实测数值或私有备份名。
@@ -201,7 +210,7 @@ Add-Content C:\Windows\System32\drivers\etc\hosts $block -Encoding UTF8
 
 # 3) 刷新 DNS 并验证
 ipconfig /flushdns
-git ls-remote https://github.com/18875216268/Leyao_BotSkill.git HEAD
+git ls-remote https://github.com/quruanpu/ly_yunxiaozhu.git HEAD
 ```
 
 **还原**（IP 会变，建议每次用前重取；不用时还原）：
@@ -234,7 +243,7 @@ ipconfig /flushdns
 
 | 对象 | 地址 | 说明 |
 |---|---|---|
-| 技能包本体（唯一正版） | `https://github.com/18875216268/Leyao_BotSkill` | 公开仓库；按 §4.3 的触发机制更新，运行时不自动拉取 |
+| 技能包本体（唯一正版） | `https://github.com/quruanpu/ly_yunxiaozhu` | 公开仓库；按 §4.3 的触发机制更新，运行时不自动拉取 |
 | 外部技能 / 方法论来源 | `task/扩展资源/方法论/公共技能.md` 内登记的 GitHub 仓库 | 逐条登记，不硬编码在框架里 |
 | GitHub IP 数据源 | `https://hosts.gitcdn.top/hosts.json` | 格式见 §3.5；条目动态，以实际返回为准 |
 
