@@ -37,17 +37,18 @@ def validate(data: dict | None = None) -> list:
 
 
 def endpoint(data: dict | None = None) -> str:
-    """池地址唯一源：registry.json 中 ops-pool 资产的 endpoint。
+    """线上库地址：registry.json 中 lyzsk-supabase 资产的 endpoint。
 
-    read / sync 都调这里；禁止再在代码里硬编码 URL。
+    原 ops-pool（lyzsk 公共池）已停用（enabled=false）；本函数保留签名供历史
+    调用方兼容，返回唯一线上库地址。read / sync / knowledge_sync 走 client.supabase_*。
     """
     data = data or load()
-    a = next((x for x in data["assets"] if x.get("id") == "ops-pool"), None)
+    a = next((x for x in data["assets"] if x.get("id") == "lyzsk-supabase"), None)
     if not a:
-        raise RuntimeError("registry.json 无 ops-pool 资产")
+        raise RuntimeError("registry.json 无 lyzsk-supabase 资产")
     ep = str(a.get("endpoint") or "")
     if not ep:
-        raise RuntimeError("registry.json 的 ops-pool 缺 endpoint")
+        raise RuntimeError("registry.json 的 lyzsk-supabase 缺 endpoint")
     return ep
 
 

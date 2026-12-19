@@ -276,3 +276,8 @@
 - 隔离复现确证 8 项问题后修复（非推测）：sync 失败响应被当成功→两池清空；undo/credit/ingest 锁外读+整文件覆盖→并发丢更新；execute 路径无护栏→逃逸。
 - 榫卯改造：四个写者统一走 `eventstore.mutate` 锁内读改写（与 disable 同构，不新增机制）；execute 复用 `paths.normalize_logical` + containment；eventstore 常量回归 paths 单一权威。
 - 每项改动均隔离复现→修复→复测通过；eval 79/79、check exit=0。召回算法与路由裁决零改。
+
+## v7.5.0（2026-12-19）线上库全面迁移
+- 移除 lyzsk 公共池活跃调用（sync/read 改走 Supabase knowledge_items）；ops-pool 标 enabled=false 软删除，pool-api.md 留档停用。
+- 新增 knowledge_sync.py（与 case_sync 同构）：增量拉取线上知识落 knowledge/online_knowledge.json，merge_file 保历史、source=online 参与召回；recall 冻结锚零改（宽松发现）。
+- registry priority 改 supabase 优先；adapter.endpoint() 逻辑卸载返回线上库地址；文档同步；版本小版本升级。

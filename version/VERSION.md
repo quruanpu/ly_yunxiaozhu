@@ -1,6 +1,7 @@
 # 版本维护
 
-- 当前版本：7.4.1（新增交付物验收 rubric：把用户 40+ 轮迭代的验收标准——逻辑链闭环/数据支撑/方法导向/极简/三行式——显性化为独立规范文档，供 agent 自评与评估 agent 使用；纯文档新增，不改行为）
+- 当前版本：7.5.0（线上库全面迁移：移除 lyzsk 公共池活跃调用，线上知识统一走 Supabase knowledge_items，新增 knowledge_sync 增量拉取落 knowledge/online_knowledge.json（merge_file 保历史、source=online 参与召回）；read 改走 supabase；ops-pool 标 enabled=false 软删除；旧行为兼容保留，召回算法与路由裁决零改）
+- 上一版：7.4.1（新增交付物验收 rubric：把用户 40+ 轮迭代的验收标准——逻辑链闭环/数据支撑/方法导向/极简/三行式——显性化为独立规范文档，供 agent 自评与评估 agent 使用；纯文档新增，不改行为）
 - 上一版：7.4.0（复现级审查修复：sync 拦截失败/空池响应防两池清空；undo/credit/ingest 写者改 mutate 锁内读改写根治并发丢更新；execute 加路径 containment 护栏；eventstore 常量回归 paths 单一权威；3 处文档订正。旧行为全保留，召回算法与路由裁决零改）
 - 上一版：7.3.1（全技能审查修复：建结构库.py --check 判据由"空库纯净"改为"数据就绪"——随包满库不再误判exit=4；同步用户区物理分区文档 knowledge/meta；清当前态幽灵引用；行为纠错，召回算法与路由裁决零改）
 - 上一版：7.3.0（检索改造：结构查询三级都查+合并去重+分层排序，agent可见全部相关候选自行选择；输出契约不变）

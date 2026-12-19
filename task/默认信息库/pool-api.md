@@ -1,5 +1,9 @@
 # 运营知识库（公共池）API 契约
 
+> **已停用（历史留档）**：本页描述的原 lyzsk 公共池端点已由线上库 Supabase 全面替代；
+> 运行时不再调用。当前线上库读写契约见 `task/默认信息库/client.py`（`supabase_get` / `supabase_post`），
+> 端点由 `registry.json` 的 `lyzsk-supabase` 资产声明。本页仅作历史追溯，不作为现行契约。
+
 > ⚠️ **必须带 `User-Agent` 请求头**：裸请求（无 UA）会被边缘层拒绝 403；
 > `task/默认信息库/client.py` 统一带 `User-Agent: leyao-knowledge/1.0`，手工 curl 或其它程序直连时也须带上。
 > **失败重试（抖动 ≠ 不可达）**：连接类错误（`URLError` / 超时 / JSON 截断）按**指数退避**自动重试

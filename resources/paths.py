@@ -106,6 +106,7 @@ INDEX_SOURCE_LOGICAL = "index/索引源.json"
 SESSION_LOGICAL = "knowledge/session_units.json"
 DISTILLED_LOGICAL = "knowledge/distilled_units.json"
 CASES_LOGICAL = "knowledge/cases_approved.json"
+ONLINE_KNOWLEDGE_LOGICAL = "knowledge/online_knowledge.json"
 
 
 def index_source_file() -> Path: return file_path(INDEX_SOURCE_LOGICAL)
@@ -167,6 +168,11 @@ def session_file() -> Path:
 def cases_file() -> Path:
     """案例共享读本地镜像（knowledge 分区，recall 通配加载覆盖）。"""
     return file_path(CASES_LOGICAL)
+
+
+def online_knowledge_file() -> Path:
+    """线上知识库官方镜像（knowledge 分区，recall 通配加载覆盖）。"""
+    return file_path(ONLINE_KNOWLEDGE_LOGICAL)
 
 
 def invocation_log_file() -> Path:

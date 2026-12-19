@@ -19,11 +19,14 @@ python -S task/数据查询/查询引擎/结构查询.py --doc <文档ID>     # 
 python -S task/数据查询/查询引擎/结构查询.py --doc <文档ID> --filterable  # 只列可筛选
 ```
 
-## 两池知识同步（每天首次；需外网，失败不阻断其他步骤）
+## 线上知识同步（每天首次；需外网，失败不阻断其他步骤）
+
+线上库（Supabase knowledge_items）→ 用户区 `knowledge/online_knowledge.json`（merge_file 保历史，recall 自动召回，source=online）。
 
 ```bash
-python -S task/默认信息库/sync.py --dry-run   # 先预览
-python -S task/默认信息库/sync.py             # 落 inbox
+python -S task/默认信息库/sync.py --dry-run   # 先预览线上待拉条数
+python -S task/默认信息库/sync.py             # 增量落盘（默认）
+python -S task/默认信息库/sync.py --full      # 全量重拉
 ```
 
 ## 问 OS（语义摘要 + 执行器路径 + pool_id + reason；未命中带 evidence）
@@ -127,7 +130,7 @@ python -S evolution/runtime/memos_client.py execute "数据查询/契约/scripts
 python -S evolution/runtime/memos_client.py execute "数据查询/契约/scripts/scm_b订单/scm_b1订单列表执行器.py" --action deleteTemplateById --set templateId=<模板id> --confirm-write "用户授权删除模板"
 ```
 
-## 回池核验
+## 回池核验（线上库 knowledge_items 按 id 取全文）
 
 必须检查 items 非空；空结果返回 `ok:false` / `status:not_found`，不能当已核验。
 
