@@ -7,7 +7,7 @@
 | 部门 | 运营部 |
 | 作者 | 刘蕊成 |
 | 历史版本 | leyao_seed_skill（2026年08月）、Leyao_Bot_Skill（2026年10月）|
-| 最近更新 | 2026年11月17日 |
+| 最近更新 | 2026年12月20日 |
 
 > L5 的唯一操作手册。版本事实见同目录 `VERSION.md`（eval 从那里读版本号）；构建与维护原则见同目录 `PRINCIPLES.md`。
 > 本层**只读不改**：运行时 agent 不写本目录；所有变更由维护者人工执行并同步三处版本。
@@ -21,7 +21,7 @@
 ### 1.1 技能包内（随版本更新覆盖）
 
 ```
-Leyao_BotSkill/                      ← 技能根 = 本包，唯一正版
+乐药运小助/                          ← 技能根 = 本包，唯一正版
 ├── SKILL.md                         L1 入口：路由 + 锚点 + 按需指针（版本权威源之一）
 ├── manifest.json                    五层清单 + 数据边界 + 版本（版本权威源之一）
 ├── references/                      L1 按需参考：commands / data-boundary / credentials / os-model
