@@ -281,3 +281,8 @@
 - 移除 lyzsk 公共池活跃调用（sync/read 改走 Supabase knowledge_items）；ops-pool 标 enabled=false 软删除，pool-api.md 留档停用。
 - 新增 knowledge_sync.py（与 case_sync 同构）：增量拉取线上知识落 knowledge/online_knowledge.json，merge_file 保历史、source=online 参与召回；recall 冻结锚零改（宽松发现）。
 - registry priority 改 supabase 优先；adapter.endpoint() 逻辑卸载返回线上库地址；文档同步；版本小版本升级。
+
+## v7.6.0（2026-12-20）改名 + lyzsk 残留彻底清零
+- 技能改名"乐药小助理"（SKILL.md name / manifest / README 三处一致）。
+- 清理 lyzsk 公共池全部残留：client.py 删旧客户端函数族（406→136行，仅剩 Supabase/RPC）；registry.json 删 ops-pool 资产；删 pool-api.md（描述的函数已不存在）；eval 守门从"池地址单源"改为"无旧端点残留"（更严）。
+- 旧行为全保留（被删均为零调用方死代码），仅更干净。

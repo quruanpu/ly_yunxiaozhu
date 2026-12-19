@@ -2,8 +2,7 @@
   "registry_version": "1.0.0",
   "updated_at": "2026-12-19",
   "priority": [
-    "lyzsk-supabase",
-    "ops-pool"
+    "lyzsk-supabase"
   ],
   "ttl_seconds": {
     "caliber": 86400,
@@ -15,26 +14,6 @@
   "semantic_threshold": 0.85,
   "budget_seconds": 20,
   "assets": [
-    {
-      "id": "ops-pool",
-      "name": "运营知识库（公共池·已停用）",
-      "kind": "pool",
-      "enabled": false,
-      "endpoint": "https://lyzsk.cfdaili.top/api/pool",
-      "covers_need": [
-        "term",
-        "caliber",
-        "policy",
-        "course",
-        "search"
-      ],
-      "timeout_s": 6,
-      "retry": 2,
-      "use_category_filter": false,
-      "write_timeout_s": 10,
-      "report_adopt": true,
-      "note": "已停用（enabled=false）：原 lyzsk 公共池端点，线上库已由 lyzsk-supabase 全面替代；保留条目仅供历史追溯，运行时不再调用"
-    },
     {
       "id": "lyzsk-supabase",
       "name": "线上库（Supabase PostgreSQL）",

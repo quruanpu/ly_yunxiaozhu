@@ -39,8 +39,7 @@ def validate(data: dict | None = None) -> list:
 def endpoint(data: dict | None = None) -> str:
     """线上库地址：registry.json 中 lyzsk-supabase 资产的 endpoint。
 
-    原 ops-pool（lyzsk 公共池）已停用（enabled=false）；本函数保留签名供历史
-    调用方兼容，返回唯一线上库地址。read / sync / knowledge_sync 走 client.supabase_*。
+    read / sync / knowledge_sync 走 client.supabase_*，本函数保留供按地址调用的场景。
     """
     data = data or load()
     a = next((x for x in data["assets"] if x.get("id") == "lyzsk-supabase"), None)

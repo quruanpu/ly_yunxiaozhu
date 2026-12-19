@@ -630,7 +630,7 @@ def eval_architecture():
             else:
                 os.environ[k] = v
 
-    # 4) 池地址单一源（可执行配置域）
+    # 4) 无旧端点残留（lyzsk 公共池已全面迁移至 Supabase）
     cfg_hits = []
     for f in sorted(root.rglob("*")):
         if f.suffix not in (".py", ".json") or "_backup" in f.as_posix():
@@ -643,8 +643,7 @@ def eval_architecture():
             continue
         if "lyzsk.cfdaili.top" in txt:
             cfg_hits.append(f.relative_to(root).as_posix())
-    add("架构:池地址单一源", cfg_hits == ["task/默认信息库/registry.json"],
-        f"hits={cfg_hits}")
+    add("架构:无旧端点残留", not cfg_hits, f"hits={cfg_hits}")
 
     # 5) 无包内 fallback
     fb = []
