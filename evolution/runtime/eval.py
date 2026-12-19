@@ -802,13 +802,14 @@ def eval_architecture():
             os.environ["LEYAO_SEED_HOME"] = harvest_home
         importlib.reload(recall)
 
-    # 15) hub read 空结果必须 not_found（monkeypatch 真实调用链）
+    # 15) 线上库 read 空结果必须 not_found（monkeypatch 真实调用链）
+    # read 已走 Supabase supabase_get；mock 它返回 ok 但空 data，测"查不到→not_found"。
     scripts = str(root / "task" / "默认信息库")
     if scripts not in sys.path:
         sys.path.insert(0, scripts)
     import read as read_mod
-    original_fetch = read_mod.client.fetch_by_ids
-    read_mod.client.fetch_by_ids = lambda *a, **k: {"items": []}
+    original_get = read_mod.client.supabase_get
+    read_mod.client.supabase_get = lambda *a, **k: {"ok": True, "data": []}
     try:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -817,7 +818,7 @@ def eval_architecture():
         add("闭环:hub空结果", hrc == 0 and hout.get("ok") is False and
             hout.get("status") == "not_found", f"status={hout.get('status')}")
     finally:
-        read_mod.client.fetch_by_ids = original_fetch
+        read_mod.client.supabase_get = original_get
 
 
 def eval_write_guard():
