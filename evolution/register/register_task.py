@@ -229,8 +229,7 @@ def collect_contract_details() -> list:
                 continue
             if s.startswith(("#", "---", "```", "|")):
                 continue
-            # TOC 锚点列表行（- [金额口径](#金额口径)）不是知识，是目录——
-            # 注册后"本月出库金额口径"top1 曾是它（无 execute 的死链）。
+            # TOC 锚点列表行（- [金额口径](#金额口径)）是目录，不是知识，不注册。
             if re.match(r"^\s*[-*]\s*\[.+\]\(.+\)", s):
                 continue
             if re.search(r"\b[0-9a-f]{20,}\b", s):  # 卡片ID行，无语义

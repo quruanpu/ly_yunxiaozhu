@@ -40,5 +40,5 @@
 ## 存储
 
 - 位置：用户区 `data/knowledge/*.json`（根路径由 `resources/paths.py` 解析，技能更新不覆盖）
-- 生成：register/ 脚本从 L2 资产 + 两池同步生成
+- 生成：register/ 脚本从 L2 资产 + 线上库同步生成
 - 检索：runtime/recall.py（core.py 的 BM25 + 中文 bigram），memos_client.py 为 CLI 入口

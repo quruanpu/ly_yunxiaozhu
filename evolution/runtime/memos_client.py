@@ -211,7 +211,7 @@ def cmd_distill(args) -> int:
             continue
         tags = list(dict.fromkeys(
             [t for target in targets for t in (target.get("tags") or [])] + ["feedback", "corrected"]))
-        # v4.1 数据规范修复：description 写通用口径（note），不写用户原始问句——
+        # description 写通用口径（note），不写用户原始问句——
         # 问句式 description（如"成本优势率怎么算"）会让口语词"怎么"在召回时刷分。
         # 原问句放 trigger（仍可被问到），符合 UNIT_SCHEMA "写这类任务怎么做"。
         new_unit = {
@@ -224,10 +224,8 @@ def cmd_distill(args) -> int:
                        "old_description": (targets[0].get("description") or "")[:120],
                        "ts": fb.get("ts", "")},
         }
-        # v4.2 修复：superseded_by 必须等于入库单元的真实 id。
-        # 旧实现用 "u"+fb_sig 拼 id，但 ingest.normalize 按 description+trigger
-        # 重算 id，导致归档指向不存在的单元，追溯链断裂。unit_id 只依赖
-        # description+trigger，normalize 不改变这两项，故此处预计算与落盘一致。
+        # 归档 id 必须等于入库单元的真实 id：unit_id 只依赖 description+trigger，
+        # normalize 不改变这两项，故此处预计算与落盘一致。
         new_id = unit_id(new_unit)
         new_units.append(new_unit)
         for target in targets:

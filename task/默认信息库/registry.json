@@ -4,15 +4,6 @@
   "priority": [
     "lyzsk-supabase"
   ],
-  "ttl_seconds": {
-    "caliber": 86400,
-    "policy": 86400,
-    "term": 86400,
-    "course": 86400,
-    "search": 3600
-  },
-  "semantic_threshold": 0.85,
-  "budget_seconds": 20,
   "assets": [
     {
       "id": "lyzsk-supabase",
@@ -29,6 +20,5 @@
       "timeout_s": 15,
       "note": "线上库 REST 端点；anon key 在平台凭证目录（resources/paths.py::supabase_credential_dir），不进包；RLS 控制各表权限"
     }
-  ],
-  "note": "两池访问：tier=inject(authority权威)/session(reference沉淀)；云智库由L2执行器提供，不在此"
+  ]
 }

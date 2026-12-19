@@ -2,12 +2,9 @@
 # -*- coding: utf-8 -*-
 """线上知识同步到 OS（每天首次调用）
 
-线上库统一为 Supabase knowledge_items（原两池 lyzsk 端点已停用）；拉取逻辑
+线上库统一为 Supabase knowledge_items；拉取逻辑
 委托 knowledge_sync（与 case_sync 同构，merge_file 保历史）；本模块保留入口
 语义与埋点出站，SKILL §3 / INSTALL 的调用指针不变。
-
-历史：原按 inject/session 两 tier 拉取（lyzsk 公共池），迁移后线上库为单一
-knowledge_items 表，tier 作为单元元数据保留，不再分池过滤。
 """
 from __future__ import annotations
 import argparse

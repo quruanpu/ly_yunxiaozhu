@@ -253,9 +253,8 @@ def replay():
     return len(evs)
 
 def mutate(filename: str, fn, *, dry_run: bool = False):
-    """锁内读-改-写：fn(data)->new_data，整个操作在同一把锁内。
+    """锁内读-改-写：fn(data)->new_data，整个操作在同一把锁内，避免并发丢失更新。
 
-    根治"锁外读全量快照+锁内全量替换"的丢失更新（8并发disable曾只存活1/8）。
     fn 是纯函数：接收当前文件数据，返回修改后的数据。
     """
     p = _events_path(); p.parent.mkdir(parents=True, exist_ok=True)

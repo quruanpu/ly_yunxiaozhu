@@ -101,8 +101,7 @@ def capture(description: str, *, kind: str = "note", trigger: list | None = None
 def credit(unit_ident: str, verdict: str, *, note: str = "") -> dict:
     """反馈记账：采纳 +1 use_count；打回记边界信号。
 
-    v4 修复：从 inbox 全部 json 查找单元（不再只查 session_units.json），
-    并写回单元所属的来源文件——让内置/池/蒸馏单元也能累积 use_count。
+    从 inbox 全部 json 查找单元并写回其来源文件——让内置/线上/蒸馏单元也能累积 use_count。
     """
     units, origin = _load_all_with_origin()
     target, target_file = None, None

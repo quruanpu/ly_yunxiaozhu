@@ -156,7 +156,7 @@ def _isolated_env():
 
 
 def eval_meta():
-    """命中元数据必须逐条归属（v4.2 修复：旧实现复用末条变量）。"""
+    """命中元数据必须逐条归属。"""
     _, ib, restore = _isolated_env()
     try:
         a = {"description": "客户欠款口径甲：应收余额取dobill表",
@@ -470,7 +470,7 @@ def eval_single_user_home():
 
 
 def eval_executor_contract():
-    """任务处理层守门：ACTIONS 三层守恒（v4.3 新增）。
+    """任务处理层守门：ACTIONS 三层守恒。
 
     1) AST 解析的 ACTIONS 总数 == 索引源 cards 总数
     2) 逐执行器 action 集合 == 其 doc 的 cards 集合（走 索引源 docs 映射，不靠文件名猜）
@@ -860,9 +860,9 @@ def eval_write_guard():
         f"guarded_executors={with_guard} declared_refs={len(decl)} ghost={ghost[:5]}")
 
     # 写判定必须同时看 path：action 名不含动词但 path 是真实写操作时也要判为写。
-    # 覆盖 pause / batchRestart / serverLog/save 这类历史漏判。
-    # 口径变更（用户确认）：updatePasswordNum 等导出密码链路接口属「查询+导出」读操作，
-    # 公共核心已加导出读白名单，故期望值由 True 改为 False；写能力验证由其余 3 个探针承担。
+    # 覆盖 pause / batchRestart / serverLog/save 这类判定。
+    # updatePasswordNum 等导出密码链路接口属「查询+导出」读操作（公共核心导出读白名单），
+    # 写能力验证由其余 3 个探针承担。
     sys.path.insert(0, str(root / "task" / "数据查询" / "查询引擎"))
     try:
         from 执行器核心 import is_write_action as _iwa

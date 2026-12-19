@@ -250,10 +250,8 @@ def _remote_probe(session: requests.Session, token: str, uuid: str,
 def build_oauth_state(*, tenant_id: str = TENANT_ID, site: str = SITE) -> str:
     """构造 OAuth `state` 参数（紧凑 JSON 文本），供回调端解析后取 redirect_uri。
 
-    历史（2026-10-05 修复）：旧实现用 f-string 手工拼转义，把 `/` 写成 `\\/` 还叠了一层，
-    导致 JSON 解析出的 redirect_uri 带反斜杠、不等于站点地址——服务端宽容才没炸，
-    且该逻辑零测试覆盖。现改用 json.dumps 规范生成：解析后必然还原为真实 URL，
-    并由 tests/test_login_contract.py 锁定「state 往返还原 == 登记地址」这一契约。
+    用 json.dumps 规范生成：解析后必然还原为真实 URL，
+    由 tests/test_login_contract.py 锁定「state 往返还原 == 登记地址」这一契约。
     """
     return json.dumps({"tannant_id": tenant_id, "source": "work_wechat",
                        "redirect_uri": site + "/"},

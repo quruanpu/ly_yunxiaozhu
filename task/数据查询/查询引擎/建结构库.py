@@ -141,7 +141,7 @@ def check():
         return P.out_err("DB_CORRUPT", "结构库损坏或不可读", detail=str(e))
     if meta.get("schema_version") != "6":
         problems.append("schema_version!=6")
-    # DDL 指纹比对（终审P1-2：原实现从不比对）
+    # DDL 指纹比对
     if schema.exists():
         actual = hashlib.sha256(schema.read_bytes()).hexdigest()
         if meta.get("schema_sha256") != actual:

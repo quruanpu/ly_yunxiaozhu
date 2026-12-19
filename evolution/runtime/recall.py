@@ -24,8 +24,8 @@ from resources import paths
 
 SOURCE_WEIGHT = {"session": 1.3, "feedback": 1.3,
                  "pool": 1.1, "builtin": 1.0,
-                 # P0 加固：harvested 是未走 ingest 的原文碎片，质量低于权威单元，
-                 # 权重必须低于 builtin，否则兜底碎片会压制正式契约单元（污染正反馈）。
+                 # harvested 是未走 ingest 的原文碎片，权重低于 builtin，
+                 # 避免兜底碎片压制正式契约单元。
                  "harvested": 0.7}
 # 文档侧结构先验：带 executor_path/action 的单元是"可执行取数答案"，
 # 加权它等于补上"这是取数请求"的证据，无需查询侧停用词/同义词表。
@@ -113,8 +113,8 @@ def _assets_version() -> str:
     """inbox 资产 hash + 索引代码指纹 → version。
 
     归档文件必须纳入：correct/distill 改归档后，被归档单元要立刻退出召回。
-    代码指纹（A1 治理）必须纳入：core.tokenize / recall._text_of / 权重链一变，
-    缓存里的 docs/df 就过期；旧实现只 hash 资产，改分词后静默沿用旧 token。
+    代码指纹必须纳入：core.tokenize / recall._text_of / 权重链一变，
+    缓存里的 docs/df 就过期。
     """
     h = hashlib.sha1()
     root = paths.data_dir()
@@ -178,8 +178,7 @@ def _harvest(query: str, top_k: int) -> list[dict]:
     refs = skill / "task" / "数据查询" / "契约" / "references"
     if not refs.exists():
         return []
-    # P0 加固：质量门槛——过滤导航箭头、代码片段、裸 URL、纯注释等低质碎片。
-    # 旧实现输出含导航提示、代码片段与裸 URL，已清理。
+    # 质量门槛：过滤导航箭头、代码片段、裸 URL、纯注释等低质碎片。
     import re as _re
     _bad = (_re.compile(r"^(→|<-|->|▶|▼|点击查看|详见)"),
             _re.compile(r"\b(def |import |row\.get\(|dict\(|self\.|=)"),
@@ -223,9 +222,7 @@ def _harvest(query: str, top_k: int) -> list[dict]:
                     "read_path": None, "reason": "harvested:fragment"})
         if len(out) >= top_k:
             break
-    # P0 加固：移除隐式写盘。旧实现在只读召回里 import ingest 写 harvested_units.json，
-    # 且 except:pass 吞异常；碎片一旦写入永久参与召回（权重1.2>builtin），形成污染正反馈。
-    # 现在 harvest 仅作一次性只读兜底，候选靠 score_semantic 标注为不可比，不进语料层。
+    # 召回只读：harvest 仅作一次性只读兜底，靠 score_semantic 标为不可比，不进语料层。
     return out
 
 
@@ -307,14 +304,11 @@ def search(query: str, top_k: int = 5, *, min_score: float = 0.0,
     for s, i in scored:
         u = units[i]
         o = u.get("others") or {}
-        # v4.2 修复：命中元数据必须逐条取自当前单元。
         # 命中元数据逐条取自当前单元，来源与计数按实际透传，避免误标。
-        # 旧实现复用打分循环的 src/uses 会导致全部 hit 的来源与计数相同。
         hit_src = o.get("source", "builtin")
         hit_uses = int(o.get("use_count") or 0)
-        # P0 加固：一个执行器可承载多个 action（如 scm_b 20+、pms_h1 38），
-        # 旧键 executor_path or path or unit_id 会把同路径不同 action 的单元静默吞掉。
-        # 改为复合键 (path, action)；无 action 的执行器单元退化为 path，文档单元用 unit_id。
+        # 去重键用复合键 (path, action)：同路径不同 action 的单元各自保留；
+        # 无 action 的执行器单元退化为 path，文档单元用 unit_id。
         _ep = o.get("executor_path") or o.get("path")
         _ac = o.get("action")
         key = (_ep, _ac) if _ep else unit_id(u)
@@ -359,8 +353,7 @@ def search_with_evidence(query: str, top_k: int = 5, *, min_score: float = 0.0) 
     units = index["units"]
     if not units:
         fresh = _harvest(query, top_k)
-        # A4 修正：复用 _evidence，空 query 得 empty_query、其它得 corpus_missing，
-        # 不再硬编码 verdict（旧实现空 query+空语料误报 corpus_missing）。
+        # 复用 _evidence，空 query 得 empty_query、其它得 corpus_missing。
         return {"hits": fresh, "count": len(fresh),
                 "evidence": None if fresh else _evidence(query, units, {})}
     ev = _evidence(query, units, index["df"])

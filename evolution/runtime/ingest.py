@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """统一 ingest 入口 — 一切知识进进化层的唯一通道。
 
-内置知识 / 两池知识 / 使用沉淀，全部走这里。区别只在 source 标签。
+内置知识 / 线上知识 / 使用沉淀，全部走这里。区别只在 source 标签。
 v4 新增：近重复抑制（Jaccard≥0.58，保留 use_count 高者，低者标 duplicate_of）。
 纯 Python 标准库，零依赖。
 """
@@ -154,7 +154,7 @@ def ingest(units: list[dict], source: str, filename: str, *,
         # 锁内读-改-写（与 disable/undo/credit 同构）：原锁外读快照+整文件覆盖会丢并发 capture。
         def _merge(existing):
             if not isinstance(existing, list):
-                return normalized  # 损坏/非列表：以新单元重建（原实现 except:pass 后覆盖）
+                return normalized  # 损坏/非列表：以新单元重建
             known = {x.get("id") or unit_id(x) for x in existing}
             add = [u for u in normalized if u["id"] not in known]
             stat["skipped"] += len(normalized) - len(add)

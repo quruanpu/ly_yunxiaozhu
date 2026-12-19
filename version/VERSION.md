@@ -1,6 +1,7 @@
 # 版本维护
 
-- 当前版本：7.6.0（技能改名"乐药小助理"；清理 lyzsk 公共池全部残留——删 client.py 旧客户端函数族(406→136行)、删 registry ops-pool 与 pool-api.md、eval 守门改"无旧端点残留"更严断言；旧行为全保留，仅更干净）
+- 当前版本：7.6.1（清理历史说明与死代码：代码注释中的"旧实现/vX.Y修复/曾/原按"改为陈述当前规则；删 adapter 5个零调用函数与 registry 3个死字段；订正6处过时描述（旧名/两池/两库/四类）；保留方法论知识本身的历史与维护手册的版本记录。纯清理，行为不变）
+- 上一版：7.6.0（技能改名"乐药小助理"；清理 lyzsk 公共池全部残留——删 client.py 旧客户端函数族(406→136行)、删 registry ops-pool 与 pool-api.md、eval 守门改"无旧端点残留"更严断言；旧行为全保留，仅更干净）
 - 上一版：7.5.2（精简 §3.1 高频歧义裁决表：保留8行歧义词→候选板块骨架（确定性兜底），字段级细节回归对应板块 main.md §2；经独立盲测验证 recall 4/4 仍正确裁决、细节未丢失；冻结锚人发布，行为不变）
 - 上一版：7.5.1（修复 eval 行为探针：hub空结果断言的 mock 对象从已停用的 fetch_by_ids 改为 supabase_get，经独立盲测验证探针有效——注入坏逻辑时 eval 正确 FAIL；只改测试探针，不改产品行为）
 - 上一版：7.5.0（线上库全面迁移：移除 lyzsk 公共池活跃调用，线上知识统一走 Supabase knowledge_items，新增 knowledge_sync 增量拉取落 knowledge/online_knowledge.json（merge_file 保历史、source=online 参与召回）；read 改走 supabase；ops-pool 标 enabled=false 软删除；旧行为兼容保留，召回算法与路由裁决零改）
