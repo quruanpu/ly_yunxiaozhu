@@ -21,7 +21,7 @@ for _p in (HERE, str(ROOT)):
     if _p not in sys.path:
         sys.path.insert(0, str(_p))
 
-import eventstore  # noqa: E402
+from resources import eventstore  # noqa: E402
 from resources import paths  # noqa: E402
 
 
@@ -55,39 +55,24 @@ def bridge_feedback_to_credit() -> dict:
     return {"ok": True, "bridged": len(to_apply)}
 
 
-@eventstore.when("credit_apply")
-def _credit_apply(st, e):
-    """投影：把 use_count 增 1 写回来源文件（按 unit_id 定位）。"""
-    uid = e["unit_id"]
-    for name, data in list(st.items()):
-        if not name.endswith(".json") or name == "archive.json":
-            continue
-        if not isinstance(data, list):
-            continue
-        for u in data:
-            if isinstance(u, dict) and u.get("id") == uid:
-                others = u.setdefault("others", {})
-                others["use_count"] = int(others.get("use_count") or 0) + 1
-                return
-
 
 def undo_disable(unit_ident: str) -> dict:
-    """disable 的逆操作：追加补偿事件，从 archive.json 移除对应 tombstone。
+    """disable 的逆操作：从 archive.json 移除对应 tombstone（逻辑删除，非物理删历史事件）。
 
-    历史事件不删除（append-only）；通过 upsert_file 投影出去掉 tombstone 的新状态。
+    锁内读-改-写（与 disable/memos_client/session 三写者同构）：原锁外读快照+整文件
+    覆盖会抹掉并发写者刚追加的 tombstone。缺目标返回 None 让 mutate 拒绝写入。
     """
-    # 解析目标 id（精确 id 匹配；description 子串只在唯一时接受，与 disable 一致）
-    archive_path = paths.archive_file()
-    entries = json.loads(archive_path.read_text(encoding="utf-8")) if archive_path.exists() else []
-    target = None
-    for a in entries:
-        if a.get("id") == unit_ident:
-            target = a.get("id"); break
-    if not target:
-        return {"ok": False, "error": "tombstone_not_found", "ident": unit_ident}
-    remaining = [a for a in entries if a.get("id") != target]
-    eventstore.commit([{"type": "upsert_file", "file": "archive.json", "units": remaining}])
-    return {"ok": True, "undone": target, "physical_delete": False}
+    def _remove_one(entries):
+        if not isinstance(entries, list):
+            raise ValueError("archive_invalid_shape")
+        if not any(a.get("id") == unit_ident for a in entries):
+            return None  # 幂等/缺目标：不写盘
+        return [a for a in entries if a.get("id") != unit_ident]
+
+    r = eventstore.mutate(paths.ARCHIVE_LOGICAL, _remove_one)
+    if not r.get("ok"):
+        return {"ok": False, "error": r.get("error", "tombstone_not_found"), "ident": unit_ident}
+    return {"ok": True, "undone": unit_ident, "physical_delete": False}
 
 
 # unregister 对称别名

@@ -61,12 +61,73 @@ def data_dir() -> Path:
     return user_home() / "data"
 
 
-def inbox_dir() -> Path:
-    return data_dir() / "inbox"
+def knowledge_dir() -> Path:
+    """可召回单元分区（逻辑名 knowledge/*）。"""
+    return data_dir() / "knowledge"
 
+
+def meta_dir() -> Path:
+    """元数据分区：archive / feedback / 事件日志（逻辑名 meta/*）。"""
+    return data_dir() / "meta"
+
+
+def normalize_logical(logical: str) -> str:
+    """逻辑名规范化：\→/，拒空段/./..，保证同一文件只有一种规范写法（多key写同文件防护）。"""
+    s = logical.replace("\\", "/")
+    segs = s.split("/")
+    if any(seg in ("", ".", "..") for seg in segs):
+        raise ValueError(f"非规范逻辑名: {logical!r}")
+    return "/".join(segs)
+
+def canonical_key(logical: str) -> str:
+    """eventstore 规范 key：与 file_path 同源的唯一写法。"""
+    return normalize_logical(logical)
+
+def file_path(logical: str) -> Path:
+    """逻辑名（相对 data 根的路径，如 meta/archive.json）→ 物理路径。
+
+    唯一入口，直接拼接，不查表。安全校验：非绝对、无 ..、纯相对路径。
+    """
+    logical = normalize_logical(logical)
+    p = Path(logical)
+    # p.anchor 补洞：Windows 下 "/abs.json" / "\abs.json" 的 is_absolute()==False，
+    # 但带盘符根/UNC 锚点，data_dir()/p 会逃出 data 根，必须一并拒绝。
+    if (p.is_absolute() or p.anchor or ".." in p.parts or not p.name
+            or logical.endswith(("/", "\\"))):
+        raise ValueError(f"file_path: 非法逻辑名: {logical!r}")
+    return data_dir() / p
+
+
+# 逻辑名常量：单一权威，写者/消费者共用，杜绝各自拼文件名
+ARCHIVE_LOGICAL = "meta/archive.json"
+FEEDBACK_LOGICAL = "meta/feedback.jsonl"
+EVENTS_LOGICAL = "meta/events.jsonl"
+INDEX_SOURCE_LOGICAL = "index/索引源.json"
+SESSION_LOGICAL = "knowledge/session_units.json"
+DISTILLED_LOGICAL = "knowledge/distilled_units.json"
+CASES_LOGICAL = "knowledge/cases_approved.json"
+
+
+def index_source_file() -> Path: return file_path(INDEX_SOURCE_LOGICAL)
 
 def index_dir() -> Path:
     return data_dir() / "index"
+
+
+# ---- 包内只读结构库（唯一投影入口；继承原数据区位置，原生落位） ----
+def struct_dir() -> Path:
+    """结构库所在目录＝既有数据区（旧库文件移出后由本库继承，无新增旁支）。"""
+    return skill_root() / "task" / "数据查询" / "数据区"
+
+
+def struct_db() -> Path:
+    """包内预构建结构库文件（只读）。"""
+    return struct_dir() / "结构库.db"
+
+
+def struct_schema() -> Path:
+    """结构库 DDL 源文件。"""
+    return struct_dir() / "结构库.schema.sql"
 
 
 def cache_dir() -> Path:
@@ -81,33 +142,45 @@ def backup_dir() -> Path:
 # 说明：读侧仍有历史字面量（recall.py 的 archive.json / feedback.jsonl、
 # resources/migrate_userarea.py 的 index.json 等），因 recall 属冻结锚且
 # 架构守门 #10 要求其含 archive.json，故读侧保留；本入口覆盖全部写者。
-def inbox_file(name: str) -> Path:
-    """inbox 下具名文件：写者不再各自拼 inbox_dir()/文件名。
-
-    安全约束：name 必须是纯 basename（不含路径分隔符、不为 '.'/'..'、非绝对），
-    防止 ingest --as 等外部参数借 ../ 或绝对路径逃出用户区 inbox。
-    """
-    p = Path(name)
-    if (not name) or p.name != name or name in (".", "..") or p.is_absolute():
-        raise ValueError(f"inbox_file: 非法文件名(须为纯basename): {name!r}")
-    return inbox_dir() / name
+def events_file() -> Path:
+    """append-only 事件日志（meta 分区）。"""
+    return file_path(EVENTS_LOGICAL)
 
 
 def archive_file() -> Path:
     """唯一归档文件（correct / distill / disable 三写者共用）。"""
-    return inbox_file("archive.json")
+    return file_path(ARCHIVE_LOGICAL)
 
 
 def feedback_file() -> Path:
-    return inbox_file("feedback.jsonl")
+    return file_path(FEEDBACK_LOGICAL)
 
 
 def distilled_file() -> Path:
-    return inbox_file("distilled_units.json")
+    return file_path(DISTILLED_LOGICAL)
 
 
 def session_file() -> Path:
-    return inbox_file("session_units.json")
+    return file_path(SESSION_LOGICAL)
+
+
+def cases_file() -> Path:
+    """案例共享读本地镜像（knowledge 分区，recall 通配加载覆盖）。"""
+    return file_path(CASES_LOGICAL)
+
+
+def invocation_log_file() -> Path:
+    """埋点带外队列：user_home/telemetry，不在 data 根，避免触发 recall 缓存失效。"""
+    return user_home() / "telemetry" / "invocation.jsonl"
+
+
+def supabase_credential_dir() -> Path:
+    """线上库凭证目录（§5.5：平台凭证目录，不进包、不进统一 HOME）。"""
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(base).expanduser() / "leyao-seed-supabase"
 
 
 def index_cache_file() -> Path:
@@ -119,7 +192,7 @@ def ensure_userarea() -> None:
     kwargs: dict = {"parents": True, "exist_ok": True}
     if sys.platform != "win32":
         kwargs["mode"] = 0o700
-    for d in (data_dir(), inbox_dir(), index_dir(), cache_dir(), backup_dir()):
+    for d in (data_dir(), knowledge_dir(), meta_dir(), index_dir(), cache_dir(), backup_dir()):
         d.mkdir(**kwargs)
 
 
@@ -127,7 +200,7 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     print("\n".join(f"{k}={v()}" for k, v in (
         ("skill_root", skill_root), ("user_home", user_home), ("data", data_dir),
-        ("inbox", inbox_dir), ("index", index_dir), ("cache", cache_dir),
+        ("knowledge", knowledge_dir), ("meta", meta_dir), ("index", index_dir), ("cache", cache_dir),
         ("backup", backup_dir), ("archive", archive_file),
         ("feedback", feedback_file), ("distilled", distilled_file),
         ("session", session_file), ("index_cache", index_cache_file))))

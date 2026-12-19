@@ -1,5 +1,6 @@
 # 自我进化层 · 原生开放进化底座
 
+> 以下按版本编年记录历次变更；所述脚本/路径为当时版本史实，当前形态以各模块现状为准。
 > v4（2026-12-03）：统一引擎 + 反馈闭环修复 + 近重复抑制 + 真缓存 + evidence + 内嵌 eval。
 > v4.1（2026-12-04）：CLI 统一 `python -S`；执行器结构先验 EXECUTOR_PRIOR=1.4；distill 描述规范化。
 > v4.2（2026-12-04 终审）：修复召回命中 `source/use_count` 归属错位、蒸馏归档 `superseded_by` 悬空；存量 id 回填；补强闭环强断言。
@@ -15,9 +16,9 @@
 ## 目录
 - `UNIT_SCHEMA.md` — 统一单元规范
 - `DISTILL_RULES.md` — 沉淀判据 + 纠错归档
-- `register/` — sync_pool（两池同步，已补正文）/ register_task（L2 语义注册）/ verify_integrity（完整性守门）
+- `register/` — register_task（L2 语义注册）/ verify_integrity（完整性守门）；两池同步已迁至 `task/默认信息库/sync.py`
 - `runtime/` — core.py（共享纯函数：tokenize/jaccard/unit_id/BM25）；recall.py（**唯一检索引擎**：权重+缓存+evidence，命中元数据逐条归属）；memos_client.py（CLI 入口：recall/execute/feedback/distill）；session.py（会话池，credit 全池定位回写）；eval.py（内嵌回归）
-- `loader/` — 两池客户端（4 个脚本：hub 2 命令 sync/read + pool + registry + common）
+- 事件日志已下沉 `resources/eventstore.py`（L4）；线上库访问在 `task/默认信息库/`（L2）——原 loader 层已并入这两处
 
 ## 检索能力
 - 引擎：core.py 单一 BM25+bigram 实现，recall.py 唯一入口（兼容别名已移除）
@@ -30,7 +31,7 @@
 |---|---|
 | 使用反馈 | session.credit 全池定位 + 回写来源文件（修复 v3 断链）|
 | 纠错蒸馏 | feedback reject+note → distill → 新单元 + 归档（幂等）|
-| 归档过滤 | recall 统一读单一 archive.json；correct 与 distill 两个写者合并到同一文件 |
+| 归档过滤 | recall 统一读单一 archive.json；correct / distill / disable 三写者经 resources/eventstore 合并到同一文件（锁内读改写）|
 | 归档追溯 | superseded_by = 入库单元真实 id，归档按 id 去重合并 |
 | 命中元数据 | v4.2：source/use_count 逐条取自当前命中单元（修复末条变量串味）|
 | 近重复 | ingest Jaccard≥0.58 标 duplicate_of（不物理删），recall 过滤 |
@@ -68,7 +69,7 @@
 
 ## v2.4.6 四层全量审查与整改（2026-12-04）
 - L1：SKILL.md 删除不存在的 `--evidence` 参数、修正 `hub.py` 完整路径、数据边界去掉旧 `kb/`/`auth/`；recall hit 暴露 `pool_id`，打通「命中→回池核验」链路。
-- L2：修复 `反查字段中文名.py` 写回旧路径与假成功、`改造校验.py --snapshot-all` 恒真；`索引源.schema.json` 的 login pattern 对齐真实 `auth/` 路径；查询引擎 `data/` 旧称、未用 import、字段库契约残缺一并清理；契约/扩展资源失效旧路径清零。
+- L2：修复 `结构查询.py` 写回旧路径与假成功、`改造校验.py --snapshot-all` 恒真；`索引源.schema.json` 的 login pattern 对齐真实 `auth/` 路径；查询引擎 `data/` 旧称、未用 import、字段库契约残缺一并清理；契约/扩展资源失效旧路径清零。
 - L3：删除断链死模块 `contribute.py`/`source_loader.py`（import 指向不存在的 memory/sources/query_norm，且无调用者），loader 收敛为 `hub sync/read` 只读两命令；清理 common.py 死相似度函数与 embedding 过程描述；UNIT_SCHEMA 引擎归属、EVOLUTION eval 数字、DISTILL_RULES 实测快照统一为当前形态。
 - L4：MAINTENANCE 回滚路径、Python 版本口径、openpyxl 必需性、`-S` 作用范围、模块列表与代码对齐；自检 Python 判定统一为 3.10+。
 - 复测：语法、JSON、版本一致性与完整性守门通过。
@@ -166,7 +167,7 @@
 - schema_version 升级；SKILL/manifest/VERSION 三处版本同步（eval 版本一致性守门）。
 - 榫卯判据与审查方案记录于包外，不入包。
 - 收官验收：禁字节码隔离复验，eval 与自检通过，数据层校验全绿，restore 一致性通过。
-- 残余清理：`建索引.py` 对索引型执行器合法空 ACTIONS 不再误报告警；开发备份目录移出包外，包内字节码残留清零。
+- 残余清理：`建结构库.py` 对索引型执行器合法空 ACTIONS 不再误报告警；开发备份目录移出包外，包内字节码残留清零。
 
 ## v3.1.1（2026-12-08）业务名词解释与中英对照原生化
 - 缺口：概念定义为空、业务名词层无定义与英文入口；本轮补建术语权威源。
@@ -262,3 +263,16 @@
 - 新增 eventstore：append-only 事件日志、锁内读改写、纯函数投影、os.replace 原子落盘、schema upcast、全量重放。
 - 新增 evolution_bridge：feedback→credit 桥接、disable 的 undo 回滚。
 - 五写者改走事件通道；archive 三写者锁内读改写根治并发丢失；打分链未改。
+
+> v4.1→v7.3 演进摘要（完整细节见 `version/VERSION.md`）：loader 层删除并入 L2 默认信息库 / L4 eventstore；结构库 v6 满库全量字段；三级检索改造；用户区物理分区 knowledge/meta。以下仅记本次审查修复。
+
+## v7.3.1（2026-12-19）全技能审查修复
+- 修 `建结构库.py --check`：判据由"空库纯净"改为"数据就绪"（随包满库不再误判 exit=4）；同步 5 处文档表述。
+- 用户区物理分区文档订正：`data/inbox/` 单目录模型 → `data/knowledge/` + `data/meta/`（与 `resources/paths.py` 对齐）。
+- 清当前态幽灵引用：adapter/sync 注释、EVOLUTION 目录与闭环状态节。
+- 行为纠错，召回/路由/执行器零改；eval 79/79、check exit=0。
+
+## v7.4.0（2026-12-19）复现级审查修复
+- 隔离复现确证 8 项问题后修复（非推测）：sync 失败响应被当成功→两池清空；undo/credit/ingest 锁外读+整文件覆盖→并发丢更新；execute 路径无护栏→逃逸。
+- 榫卯改造：四个写者统一走 `eventstore.mutate` 锁内读改写（与 disable 同构，不新增机制）；execute 复用 `paths.normalize_logical` + containment；eventstore 常量回归 paths 单一权威。
+- 每项改动均隔离复现→修复→复测通过；eval 79/79、check exit=0。召回算法与路由裁决零改。

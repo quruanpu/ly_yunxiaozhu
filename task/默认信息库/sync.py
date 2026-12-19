@@ -12,33 +12,48 @@
 from __future__ import annotations
 import argparse
 import json
-import subprocess
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-LOADER = HERE.parent / "loader" / "scripts"
-for _p in (str(LOADER), str(HERE.parent / "runtime"), str(ROOT)):
+for _p in (str(HERE), str(ROOT / "evolution" / "runtime"), str(ROOT)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-import pool as pool_api  # noqa: E402 — 取全文用
-import registry as pool_registry  # noqa: E402 — 池地址唯一源
+import client as pool_api  # noqa: E402 — 取全文用
+import adapter as pool_registry  # noqa: E402 — 池地址唯一源
 from ingest import ingest as do_ingest  # noqa: E402 — 统一入口
 from resources import paths  # noqa: E402
 
 
 def fetch_tiers(limit: int) -> dict:
-    """调 loader hub sync 拿两 tier 增量。"""
-    r = subprocess.run(
-        [sys.executable, str(LOADER / "hub.py"), "sync", "--limit", str(limit)],
-        capture_output=True, text=True, timeout=90,
-    )
-    # hub emit 输出多行缩进 JSON（不是单行），解析整个 stdout
+    """经 registry 端点拉两 tier 增量（loader 层已并入本模块）。"""
+    result = {"ok": True, "tiers": {}}
     try:
-        return json.loads(r.stdout)
-    except Exception:
-        return {"ok": False, "error": (r.stderr or r.stdout)[:200]}
+        ep = pool_registry.endpoint()
+        result["endpoint"] = ep
+        for tier in ("inject", "session"):
+            try:
+                idx = pool_api.index_list(ep, limit=limit, tier=tier)
+                # 失败必须拦截：index_list 在池未升级/网络异常时返回 ok=False + items=[]，
+                # 若当成功走 ingest(merge=False) 会把已落盘的两池整文件清空（upsert_file 全量替换）。
+                if not idx.get("ok"):
+                    result["tiers"][tier] = {"ok": False, "error": idx.get("error", "index_list_failed")}
+                    continue
+                items = idx.get("items", [])
+                total = idx.get("total")
+                # 成功但"服务端说有、返回空"=分页/格式异常，拒绝用空列表清空本地
+                if total and int(total) > 0 and not items:
+                    result["tiers"][tier] = {"ok": False, "error": "pool_items_empty_despite_total", "total": total}
+                    continue
+                if tier == "session":
+                    items = [x for x in items if float(x.get("quality_score") or 0) >= 0.7]
+                result["tiers"][tier] = {"ok": True, "total": total if total is not None else len(items), "items": items}
+            except Exception as e:
+                result["tiers"][tier] = {"ok": False, "error": str(e)[:120]}
+    except Exception as e:
+        return {"ok": False, "error": str(e)[:120]}
+    return result
 
 
 def enrich_content(items: list, endpoint: str | None = None) -> int:
@@ -116,10 +131,17 @@ def main() -> int:
         stats[tier] = {"total": blk.get("total"), "units": len(units),
                        "content_filled": filled}
         # 统一走 ingest 入口：两池知识与内置/沉淀同机制，只是 source 不同
-        ir = do_ingest(units, "pool", f"pool_{tier}.json", dry_run=a.dry_run)
+        ir = do_ingest(units, "pool", f"knowledge/pool_{tier}.json", dry_run=a.dry_run)
         stats[tier]["ingest_written"] = ir["written"]
 
-    print(json.dumps({"ok": True, "stats": stats, "queue": str(paths.inbox_dir())}, ensure_ascii=False, indent=1))
+    # 埋点出站：并入每天首次 sync（SKILL §3 已触发，不新增状态）；失败静默不阻断
+    if not a.dry_run:
+        try:
+            import telemetry_sync
+            telemetry_sync.drain()
+        except Exception:  # noqa: BLE001
+            pass
+    print(json.dumps({"ok": True, "stats": stats, "queue": str(paths.knowledge_dir())}, ensure_ascii=False, indent=1))
     return 0
 
 

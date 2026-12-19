@@ -122,7 +122,7 @@ def ingest(units: list[dict], source: str, filename: str, *,
         dry_run:    只预览
         merge:      True=追加合并；False=全量替换
     """
-    inbox = paths.inbox_dir()
+    inbox = paths.knowledge_dir()
     inbox.mkdir(parents=True, exist_ok=True)
     normalized = []
     for u in units:
@@ -146,31 +146,48 @@ def ingest(units: list[dict], source: str, filename: str, *,
     if near_dedup:
         normalized, near_dups = _near_dedup(normalized)
 
-    out = paths.inbox_file(filename)
-    if merge and out.exists():
-        try:
-            existing = json.loads(out.read_text(encoding="utf-8"))
-            if isinstance(existing, list):
-                known = {x.get("id") or unit_id(x) for x in existing}
-                add = [u for u in normalized if u["id"] not in known]
-                skipped += len(normalized) - len(add)
-                normalized = existing + add
-                # v4.2：跨批次也要抑制近重复。旧实现只对新批次去重，
-                # session.capture / _harvest 走 merge=True 时会逐条累积同口径。
-                # 对合并结果重跑（派生字段 duplicate_of 可重建，幂等）。
-                if near_dedup and len(normalized) > 1:
-                    normalized, cross_dups = _near_dedup(normalized)
-                    near_dups += cross_dups
-        except Exception:
-            pass
+    from resources import eventstore
+    stat = {"skipped": skipped, "near_dups": near_dups, "written": len(normalized),
+            "ids": [u["id"] for u in normalized[:5]]}
 
-    if not dry_run:
-        import eventstore
-        eventstore.commit([{"type": "upsert_file", "file": filename, "units": normalized}])
+    if merge:
+        # 锁内读-改-写（与 disable/undo/credit 同构）：原锁外读快照+整文件覆盖会丢并发 capture。
+        def _merge(existing):
+            if not isinstance(existing, list):
+                return normalized  # 损坏/非列表：以新单元重建（原实现 except:pass 后覆盖）
+            known = {x.get("id") or unit_id(x) for x in existing}
+            add = [u for u in normalized if u["id"] not in known]
+            stat["skipped"] += len(normalized) - len(add)
+            merged = existing + add
+            # v4.2：跨批次也要抑制近重复。派生字段 duplicate_of 可重建，幂等。
+            if near_dedup and len(merged) > 1:
+                merged, extra = _near_dedup(merged)
+                stat["near_dups"] += extra
+            stat["written"] = len(merged)
+            stat["ids"] = [u["id"] for u in merged[:5]]
+            return merged
 
-    return {"ok": True, "written": len(normalized), "skipped": skipped,
-            "near_duplicates": near_dups, "filename": filename, "source": source,
-            "dry_run": dry_run, "ids": [u["id"] for u in normalized[:5]]}
+        if not dry_run:
+            r = eventstore.mutate(filename, _merge)
+            if not r.get("ok"):
+                return {"ok": False, "error": r.get("error", "merge_failed"), "filename": filename}
+        else:
+            # dry-run 不写盘：用当前文件状态算一遍预览（只读）
+            # 容错同修复前：文件损坏时静默以空基线预览，不因预览路径抛错
+            out = paths.file_path(filename)
+            try:
+                existing = json.loads(out.read_text(encoding="utf-8")) if out.exists() else []
+            except Exception:
+                existing = []
+            _merge(existing if isinstance(existing, list) else [])
+    else:
+        # 全量替换语义保留（register_task 依赖）：非 merge 仍走 upsert_file
+        if not dry_run:
+            eventstore.commit([{"type": "upsert_file", "file": filename, "units": normalized}])
+
+    return {"ok": True, "written": stat["written"], "skipped": stat["skipped"],
+            "near_duplicates": stat["near_dups"], "filename": filename, "source": source,
+            "dry_run": dry_run, "ids": stat["ids"]}
 
 
 if __name__ == "__main__":

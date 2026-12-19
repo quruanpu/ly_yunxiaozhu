@@ -27,6 +27,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 import core
 import recall
+from resources import paths as _eval_paths  # fixtures 按当前 LEYAO_SEED_HOME 解析物理分区
 
 # golden set：query → (期望关键词任一命中, 档位)
 # strict = top-k 的 answer 必须含关键词之一（发现真错）
@@ -82,13 +83,14 @@ def eval_dedup():
         import importlib
         importlib.reload(recall)
         import ingest as ing
-        ib = tmp / "data" / "inbox"; ib.mkdir(parents=True, exist_ok=True)
+        ib = _eval_paths.knowledge_dir(); ib.mkdir(parents=True, exist_ok=True)
+        _eval_paths.meta_dir().mkdir(parents=True, exist_ok=True)
         auth = "客户欠款权威口径：应收余额取dobill表已出库未回款金额"
         units = [{"description": auth, "trigger": ["客户欠款"], "tags": [], "others": {}}]
         for i in range(20):
             d = f"客户欠款口径说明{i}：应收余额取dobill表已出库未回款金额（补充{i}）"
             units.append({"description": d, "trigger": ["客户欠款"], "tags": [], "others": {}})
-        r = ing.ingest(units, "session", "eval_units.json")
+        r = ing.ingest(units, "session", "knowledge/eval_units.json")
         marked = sum(1 for u in json.loads((ib / "eval_units.json").read_text(encoding="utf-8"))
                      if (u.get("others") or {}).get("duplicate_of"))
         ok = marked >= 18 and r["near_duplicates"] >= 18
@@ -111,14 +113,15 @@ def eval_archived():
     try:
         import importlib
         importlib.reload(recall)
-        ib = tmp / "data" / "inbox"; ib.mkdir(parents=True, exist_ok=True)
+        ib = _eval_paths.knowledge_dir(); ib.mkdir(parents=True, exist_ok=True)
+        _eval_paths.meta_dir().mkdir(parents=True, exist_ok=True)
         u = {"description": "客户欠款权威口径：应收dobill表", "trigger": ["客户欠款"],
              "tags": [], "others": {"source": "builtin"}}
         uid = core.unit_id(u)
         (ib / "task_contracts.json").write_text(json.dumps([{**u, "id": uid}], ensure_ascii=False), encoding="utf-8")
         before = recall.search("客户欠款", 3)
         # 模拟 session.correct 写 archive.json（双引擎分叉的那条路径）
-        (ib / "archive.json").write_text(json.dumps([{"id": uid, "reason": "口径变更"}], ensure_ascii=False), encoding="utf-8")
+        (_eval_paths.meta_dir() / "archive.json").write_text(json.dumps([{"id": uid, "reason": "口径变更"}], ensure_ascii=False), encoding="utf-8")
         after = recall.search("客户欠款", 3)
         ok = any("权威口径" in h["answer"] for h in before) and not any("权威口径" in h["answer"] for h in after)
         add("闭环:归档过滤", ok, f"归档前含旧口径={any('权威口径' in h['answer'] for h in before)}, 归档后={'权威口径' in ' '.join(h['answer'] for h in after)}")
@@ -136,8 +139,9 @@ def _isolated_env():
     temp_root = Path(tempfile.mkdtemp(prefix="eval-loop-"))
     old_home = os.environ.get("LEYAO_SEED_HOME")
     os.environ["LEYAO_SEED_HOME"] = str(temp_root)
-    ib = temp_root / "data" / "inbox"
+    ib = _eval_paths.knowledge_dir()
     ib.mkdir(parents=True, exist_ok=True)
+    _eval_paths.meta_dir().mkdir(parents=True, exist_ok=True)
     for name in ("ingest", "recall", "session", "memos_client"):
         mod = __import__(name)
         importlib.reload(mod)
@@ -187,7 +191,7 @@ def eval_full_loop():
             json.dumps([{**target, "id": tid}], ensure_ascii=False), encoding="utf-8")
         fb = {"query": "客户欠款口径", "verdict": "reject",
               "note": "客户欠款应按不含税应收口径", "ts": "2026-12-04T00:00:00+00:00"}
-        (ib / "feedback.jsonl").write_text(json.dumps(fb, ensure_ascii=False) + "\n", encoding="utf-8")
+        (_eval_paths.meta_dir() / "feedback.jsonl").write_text(json.dumps(fb, ensure_ascii=False) + "\n", encoding="utf-8")
 
         import io
         import contextlib
@@ -205,7 +209,7 @@ def eval_full_loop():
 
         _, r1 = call_distill()
         du = json.loads((ib / "distilled_units.json").read_text(encoding="utf-8"))
-        da = json.loads((ib / "archive.json").read_text(encoding="utf-8"))
+        da = json.loads((_eval_paths.meta_dir() / "archive.json").read_text(encoding="utf-8"))
         add("闭环:蒸馏落盘一致",
             r1["processed"] == 1 and r1["archived"] == 1 and len(du) == 1,
             f"processed={r1['processed']} archived={r1['archived']} units={len(du)}")
@@ -266,7 +270,7 @@ def eval_disable_no_orphan():
         add("删后:disable 落 tombstone", r1.get("ok") and r1.get("written")
             and not r1.get("physical_delete"),
             f"r={r1}")
-        arch = json.loads((ib / "archive.json").read_text(encoding="utf-8"))
+        arch = json.loads((_eval_paths.meta_dir() / "archive.json").read_text(encoding="utf-8"))
         tomb = [a for a in arch if a.get("id") == vid]
         add("删后:archive 唯一真相(enabled=false)",
             len(tomb) == 1 and tomb[0].get("enabled") is False
@@ -314,9 +318,9 @@ def eval_disable_no_orphan():
         add("删后:引用方仍存活", ref_survives, f"ref_in_hits={ref_survives}")
 
         # 2) 重复禁用：幂等，tombstone 不增
-        arch_n = len(json.loads((ib / "archive.json").read_text(encoding="utf-8")))
+        arch_n = len(json.loads((_eval_paths.meta_dir() / "archive.json").read_text(encoding="utf-8")))
         r2 = dis.disable(vid, reason="again")
-        arch_n2 = len(json.loads((ib / "archive.json").read_text(encoding="utf-8")))
+        arch_n2 = len(json.loads((_eval_paths.meta_dir() / "archive.json").read_text(encoding="utf-8")))
         add("删后:重复禁用幂等", r2.get("ok") and r2.get("already_disabled")
             and not r2.get("written") and arch_n == arch_n2,
             f"r2={r2} before={arch_n} after={arch_n2}")
@@ -413,10 +417,10 @@ def eval_cross_batch_dedup():
         import ingest as ing
         first = {"description": "客户欠款口径：应收余额取dobill表",
                  "trigger": ["客户欠款"], "tags": [], "others": {}}
-        ing.ingest([first], "session", "session_units.json", merge=True)
+        ing.ingest([first], "session", _eval_paths.SESSION_LOGICAL, merge=True)
         second = {"description": "客户欠款口径说明：应收余额取dobill表（补充）",
                   "trigger": ["客户欠款"], "tags": [], "others": {}}
-        r = ing.ingest([second], "session", "session_units.json", merge=True)
+        r = ing.ingest([second], "session", _eval_paths.SESSION_LOGICAL, merge=True)
         data = json.loads((ib / "session_units.json").read_text(encoding="utf-8"))
         marked = sum(1 for x in data if (x.get("others") or {}).get("duplicate_of"))
         ok = len(data) == 2 and marked >= 1 and r["near_duplicates"] >= 1
@@ -480,7 +484,7 @@ def eval_executor_contract():
     if not home:
         base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
         home = str(base / "leyao-seed")
-    idx_path = Path(home) / "data" / "index" / "索引源.json"
+    idx_path = _eval_paths.index_source_file()
     if not idx_path.exists():
         add("任务:ACTIONS三层守恒", False, f"索引源缺失={idx_path}")
         return
@@ -532,8 +536,8 @@ def eval_architecture():
     import subprocess
 
     root = Path(__file__).resolve().parents[2]
-    L2 = sorted((root / "task" / "数据查询" / "查询引擎").glob("*.py"))
-    L3 = sorted({f for d in ("evolution/runtime", "evolution/register", "evolution/loader/scripts")
+    L2 = sorted((root / "task" / "数据查询" / "查询引擎").glob("*.py")) + sorted((root / "task" / "默认信息库").glob("*.py"))
+    L3 = sorted({f for d in ("evolution/runtime", "evolution/register")
                  for f in (root / d).glob("*.py")})
     RES = sorted((root / "resources").glob("*.py"))
     L23 = L2 + L3
@@ -639,7 +643,7 @@ def eval_architecture():
             continue
         if "lyzsk.cfdaili.top" in txt:
             cfg_hits.append(f.relative_to(root).as_posix())
-    add("架构:池地址单一源", cfg_hits == ["evolution/loader/registry.json"],
+    add("架构:池地址单一源", cfg_hits == ["task/默认信息库/registry.json"],
         f"hits={cfg_hits}")
 
     # 5) 无包内 fallback
@@ -694,8 +698,8 @@ def eval_architecture():
     # 9) 非根 cwd 启动探针（bootstrap 覆盖 L2/L3 主要入口）
     entries = ("evolution/runtime/memos_client.py", "evolution/runtime/recall.py",
                "evolution/runtime/ingest.py", "evolution/runtime/session.py",
-               "evolution/register/register_task.py", "evolution/register/sync_pool.py",
-               "evolution/loader/scripts/hub.py", "task/数据查询/查询引擎/基础.py")
+               "evolution/register/register_task.py", "task/默认信息库/sync.py",
+               "task/默认信息库/read.py", "task/数据查询/查询引擎/基础.py")
     bad_entries = []
     for e in entries:
         r = subprocess.run([sys.executable, "-S", str(root / e), "--help"],
@@ -713,9 +717,12 @@ def eval_architecture():
         if "distilled_archive.json" in f.read_text(encoding="utf-8", errors="ignore"):
             writers.append(f.name)
     recall_src = (root / "evolution/runtime/recall.py").read_text(encoding="utf-8")
+    # 判据语义：归档走单一权威。认真实API引用（archive_file/ARCHIVE_LOGICAL），
+    # 不再数 archive.json 字符串——后者靠注释续命，删注释即挂=假绿（GO终审P0-2）。
+    recall_uses_authority = ("archive_file()" in recall_src) or ("ARCHIVE_LOGICAL" in recall_src)
     add("架构:归档单文件",
-        not writers and "archive.json" in recall_src and "distilled_archive" not in recall_src,
-        f"writers={writers}")
+        not writers and recall_uses_authority and "distilled_archive" not in recall_src,
+        f"writers={writers} recall_uses_authority={recall_uses_authority}")
 
     # 11) L2/L3 无互依 + 12) 资源层零反向依赖
     l2_bad = [f.name for f in L2 if any(m == "evolution" or m.startswith("evolution.")
@@ -796,21 +803,21 @@ def eval_architecture():
         importlib.reload(recall)
 
     # 15) hub read 空结果必须 not_found（monkeypatch 真实调用链）
-    scripts = str(root / "evolution/loader/scripts")
+    scripts = str(root / "task" / "默认信息库")
     if scripts not in sys.path:
         sys.path.insert(0, scripts)
-    import hub as hub_mod
-    original_fetch = hub_mod.pool.fetch_by_ids
-    hub_mod.pool.fetch_by_ids = lambda *a, **k: {"items": []}
+    import read as read_mod
+    original_fetch = read_mod.client.fetch_by_ids
+    read_mod.client.fetch_by_ids = lambda *a, **k: {"items": []}
     try:
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            hrc = hub_mod.cmd_read(argparse.Namespace(pool_id="none"))
+            hrc = read_mod.cmd_read(argparse.Namespace(pool_id="none"))
         hout = json.loads(buf.getvalue())
         add("闭环:hub空结果", hrc == 0 and hout.get("ok") is False and
             hout.get("status") == "not_found", f"status={hout.get('status')}")
     finally:
-        hub_mod.pool.fetch_by_ids = original_fetch
+        read_mod.client.fetch_by_ids = original_fetch
 
 
 def eval_write_guard():

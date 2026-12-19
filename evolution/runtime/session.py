@@ -24,7 +24,7 @@ for _p in (HERE, str(ROOT)):
 from ingest import normalize, ingest, unit_id  # noqa: E402
 from resources import paths  # noqa: E402
 
-SESSION_FILE = paths.session_file().name
+SESSION_FILE = paths.SESSION_LOGICAL
 
 
 def _now() -> str:
@@ -51,11 +51,11 @@ def _load_all_with_origin() -> tuple[list[dict], dict[str, Path]]:
     """
     units: list[dict] = []
     origin: dict[str, Path] = {}
-    inbox = paths.inbox_dir()
-    if not inbox.exists():
+    root = paths.knowledge_dir()
+    if not root.exists():
         return units, origin
-    for f in sorted(inbox.glob("*.json")):
-        if "archive" in f.name:
+    for f in sorted(root.rglob("*.json")):
+        if "archive" in f.name or f.name == "feedback.jsonl":
             continue
         try:
             raw = json.loads(f.read_text(encoding="utf-8"))
@@ -66,7 +66,7 @@ def _load_all_with_origin() -> tuple[list[dict], dict[str, Path]]:
                     continue
                 units.append(u)
                 uid = u.get("id") or unit_id(u)
-                origin[uid] = f
+                origin[uid] = f.relative_to(paths.data_dir()).as_posix()  # 逻辑名
         except Exception:
             continue
     return units, origin
@@ -115,35 +115,46 @@ def credit(unit_ident: str, verdict: str, *, note: str = "") -> dict:
     if not target:
         return {"ok": False, "error": "unit 未找到", "ident": unit_ident}
 
-    o = target.setdefault("others", {})
-    if verdict == "adopted":
-        o["use_count"] = int(o.get("use_count") or 0) + 1
-        o["last_used"] = _now()
-    elif verdict == "rejected":
-        o.setdefault("misses", 0)
-        o["misses"] += 1
-        if o["misses"] >= 2:
-            o["drift_suspected"] = True     # 漂移信号：连续 2 次 reject
-        if note:
-            capture(f"{target.get('description','')[:60]} 不适用：{note}",
-                    kind="boundary", trigger=[target.get("description", "")[:60]])
-
-    # 写回来源文件（可能是 task_contracts / pool_inject / distilled 等）
     if target_file is None:
-        target_file = paths.session_file()
+        target_file = paths.SESSION_LOGICAL
+    logical = target_file if isinstance(target_file, str) else target_file.relative_to(paths.data_dir()).as_posix()
+    uid = target.get("id") or unit_id(target)
+
+    # 锁内读-改-写（与 disable/undo 同构）：原锁外读快照+整文件覆盖会丢并发 credit。
+    from resources import eventstore
+    seen: dict = {}
+
+    def _bump(file_units):
+        if not isinstance(file_units, list):
+            raise ValueError("unit_file_invalid_shape")
+        for fu in file_units:
+            if (fu.get("id") or unit_id(fu)) != uid:
+                continue
+            o = fu.setdefault("others", {})
+            if verdict == "adopted":
+                o["use_count"] = int(o.get("use_count") or 0) + 1
+                o["last_used"] = _now()
+            elif verdict == "rejected":
+                o["misses"] = int(o.get("misses") or 0) + 1
+                if o["misses"] >= 2:
+                    o["drift_suspected"] = True     # 漂移信号：连续 2 次 reject
+            seen.update(use_count=o.get("use_count", 0), misses=o.get("misses", 0))
+            return file_units
+        return None  # 来源文件里已无该单元：拒绝写入
+
     try:
-        file_units = json.loads(target_file.read_text(encoding="utf-8"))
-        for i, fu in enumerate(file_units):
-            if (fu.get("id") or unit_id(fu)) == (target.get("id") or unit_id(target)):
-                file_units[i] = target
-                break
-        import eventstore
-        eventstore.commit([{"type": "upsert_file", "file": target_file.name, "units": file_units}])
+        r = eventstore.mutate(logical, _bump)
     except Exception as e:
         return {"ok": False, "error": "writeback_failed", "message": str(e)[:120]}
-    return {"ok": True, "unit_id": target.get("id"), "verdict": verdict,
-            "source_file": target_file.name,
-            "use_count": o.get("use_count", 0), "misses": o.get("misses", 0)}
+    if not r.get("ok"):
+        return {"ok": False, "error": "writeback_failed", "message": r.get("error", "unit_missing")}
+
+    if verdict == "rejected" and note:
+        capture(f"{target.get('description','')[:60]} 不适用：{note}",
+                kind="boundary", trigger=[target.get("description", "")[:60]])
+    return {"ok": True, "unit_id": uid, "verdict": verdict,
+            "source_file": logical,
+            "use_count": seen.get("use_count", 0), "misses": seen.get("misses", 0)}
 
 
 def chain(task_type: str, executor_path: str, action: str, *, note: str = "") -> dict:
@@ -166,7 +177,7 @@ def correct(question: str, correct_answer: str, *, old_unit_id: str = "") -> dic
     new = capture(f"{question} {correct_answer}", kind="correction",
                   trigger=[question, correct_answer[:80]], tags=["correction"])
     if old_unit_id:
-        import eventstore
+        from resources import eventstore
         def _archive(entries):
             if not isinstance(entries, list):
                 raise ValueError("archive_invalid_shape")
@@ -174,7 +185,7 @@ def correct(question: str, correct_answer: str, *, old_unit_id: str = "") -> dic
                 return None
             return entries + [{"id": old_unit_id, "reason": correct_answer[:200],
                                "superseded_by": new["unit_id"], "ts": _now()}]
-        r = eventstore.mutate("archive.json", _archive)
+        r = eventstore.mutate(paths.ARCHIVE_LOGICAL, _archive)
         if not r.get("ok"):
             return {"corrected": False, "error": r.get("error"), "archived": None}
     return {"corrected": True, "new_unit_id": new["unit_id"], "archived": old_unit_id or None}

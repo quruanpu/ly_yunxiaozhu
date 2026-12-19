@@ -31,7 +31,7 @@ def skill_root() -> Path:
 
 
 def runtime_dir() -> Path:
-    """L2 索引目录。路径语义唯一权威在 resources/paths.py，本层只委托。
+    """用户区运行时目录（供迁移/守门核对）。路径权威在 resources/paths.py，本层只委托。
 
     L2 以独立子进程运行，模块级常量在进程内固定；env 变更由新一轮进程生效。
     """
@@ -39,31 +39,17 @@ def runtime_dir() -> Path:
 
 
 SKILL    = skill_root()
-DATA     = SKILL / "数据区"
-SCHEMA   = DATA / "schema.sql"
-DUMP     = DATA / "data.sql"
-README   = DATA / "README.md"
 
-RUNTIME  = runtime_dir()
-DB       = RUNTIME / "索引.db"
-FLAG     = RUNTIME / ".init.json"
-IDX_JSON = RUNTIME / "索引源.json"
-BASELINE = RUNTIME / "baseline"
-BACKUP   = RUNTIME / "backup"
-
-
-def ensure_dirs():
-    for d in (BASELINE, BACKUP):
-        d.mkdir(parents=True, exist_ok=True)
+# 包内只读结构库（路径唯一权威在 paths.py，本层只委托）
+STRUCT_DB     = paths.struct_db()
+STRUCT_SCHEMA = paths.struct_schema()
 
 
 def describe() -> dict:
     return {
-        "skill": str(SKILL), "data": str(DATA),
-        "schema": str(SCHEMA), "dump": str(DUMP),
-        "runtime": str(RUNTIME), "db": str(DB),
-        "db_exists": DB.exists(), "dump_exists": DUMP.exists(),
-        "flag_exists": FLAG.exists(),
+        "skill": str(SKILL),
+        "struct_db": str(STRUCT_DB), "struct_db_exists": STRUCT_DB.exists(),
+        "struct_schema": str(STRUCT_SCHEMA), "struct_schema_exists": STRUCT_SCHEMA.exists(),
     }
 
 
@@ -110,5 +96,4 @@ def out_err(code, message, **extra):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    ensure_dirs()
     print(json.dumps(describe(), ensure_ascii=False, indent=1))

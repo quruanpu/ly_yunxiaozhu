@@ -263,13 +263,13 @@ def main() -> int:
     from ingest import ingest as do_ingest
     ingest_stats = {}
     for name, units in groups.items():
-        ingest_stats[name] = do_ingest(units, "builtin", f"task_{name}.json",
+        ingest_stats[name] = do_ingest(units, "builtin", f"knowledge/task_{name}.json",
                                        dry_run=a.dry_run)
     print(json.dumps({"ok": True,
                       "counts": {k: len(v) for k, v in groups.items()},
                       "ingest": {k: {"written": v["written"], "source": v["source"]}
                                  for k, v in ingest_stats.items()},
-                      "queue": str(paths.inbox_dir())}, ensure_ascii=False, indent=1))
+                      "queue": str(paths.knowledge_dir())}, ensure_ascii=False, indent=1))
     return 0
 
 

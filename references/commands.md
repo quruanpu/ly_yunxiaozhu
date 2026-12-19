@@ -8,21 +8,27 @@
 ```bash
 python -S evolution/register/verify_integrity.py
 python -S evolution/register/register_task.py
-python -S task/数据查询/查询引擎/建索引.py          # 全量重建，生成索引源.json（eval 守门依赖）
-python -S task/数据查询/查询引擎/初始化.py --import     # 索引源.json → 重建五层库（索引源变更时）
-python -S task/数据查询/查询引擎/初始化.py --dump      # 库 → data.sql 快照（提交前必跑；与 --import 分开执行）
+python -S task/数据查询/查询引擎/建结构库.py --check    # 校验包内结构库（版本/结构/DDL指纹/数据就绪：随包满库，关键表非空）
+```
+
+## 字段定位（包内结构库，未命中按 SKILL 路由读契约）
+
+```bash
+python -S task/数据查询/查询引擎/结构查询.py "<字段名或别名>"   # 定位→系统/板块/执行器/文档
+python -S task/数据查询/查询引擎/结构查询.py --doc <文档ID>     # 列该文档字段
+python -S task/数据查询/查询引擎/结构查询.py --doc <文档ID> --filterable  # 只列可筛选
 ```
 
 ## 两池知识同步（每天首次；需外网，失败不阻断其他步骤）
 
 ```bash
-python -S evolution/register/sync_pool.py --dry-run   # 先预览
-python -S evolution/register/sync_pool.py             # 落 inbox
+python -S task/默认信息库/sync.py --dry-run   # 先预览
+python -S task/默认信息库/sync.py             # 落 inbox
 ```
 
 ## 问 OS（语义摘要 + 执行器路径 + pool_id + reason；未命中带 evidence）
 
-`reason` 为命中类别与来源的复合标记（`unit:builtin`（常规单元） / `harvested:fragment`），供 agent 判断结果可信度与消费方式。
+`reason` 为命中类别与来源的复合标记，格式 `<kind>:<source>`：`kind` 取单元 `others.kind`（如 `unit` / `harvested` 等自由标签），`source` 为命中来源（builtin/pool/feedback/session…）。供 agent 判断结果可信度与消费方式。
 
 ```bash
 python -S evolution/runtime/memos_client.py recall "本月出库金额口径"
@@ -126,7 +132,7 @@ python -S evolution/runtime/memos_client.py execute "数据查询/契约/scripts
 必须检查 items 非空；空结果返回 `ok:false` / `status:not_found`，不能当已核验。
 
 ```bash
-python -S evolution/loader/scripts/hub.py read --pool-id <id>
+python -S task/默认信息库/read.py --pool-id <id>
 ```
 
 ## 回归（改动后必跑；前置：已 register_task 且索引源存在）
@@ -159,6 +165,29 @@ python -S evolution/runtime/memos_client.py distill
 
 反馈带 `--unit-id` 时，adopt 反馈可由桥接器驱动 credit 记账（否则 adopt 仅作记录）；reject 仍由 distill 消费。
 
+卡点反馈用 `--verdict friction`（可带 `--report-type` / `--severity`），走同一 feedback 命令，本地记录后由镜像上报线上：
+
+```bash
+python -S evolution/runtime/memos_client.py feedback "问了3次才找到口径" --verdict friction --report-type text_gap --severity high
+python -S task/默认信息库/post_report.py --from-local          # 镜像 friction 记录到线上反馈表
+python -S task/默认信息库/friction_triage.py --since 7         # 人每周跑：分流清单 → telemetry/triage.json
+python -S task/默认信息库/post_case.py --title "场景" --scene "用户想做什么" --path "工具顺序" --hint "复用提示"   # 经验候选
+python -S task/默认信息库/case_sync.py                          # 线上已启用案例 → 本地 cases_approved.json（recall 自动读）
+python -S task/默认信息库/telemetry_sync.py --dry-run           # 埋点待投条数
+```
+
+线上库凭证在平台凭证目录（`resources/paths.py::supabase_credential_dir`），不进包；端点单一权威在 registry.json。
+
+口令写操作（案例晋升/知识注入/归档/回滚）统一走一个入口，口令只从环境变量注入（不进命令行历史）：
+
+```bash
+export LEYAO_DEV_PASSWORD='<你的口令>'       # 仅本次 shell，不写脚本
+python -S task/默认信息库/dev_write.py approve-case <案例ID>
+python -S task/默认信息库/dev_write.py inject <id> "<标题>" "<正文>" [--category experience]
+python -S task/默认信息库/dev_write.py archive <id>
+python -S task/默认信息库/dev_write.py undo <变更ID>
+```
+
 ## 进化层桥接与回滚（阶段B）
 
 ```bash
@@ -168,7 +197,7 @@ python -S evolution/runtime/evolution_bridge.py bridge-feedback
 python -S evolution/runtime/evolution_bridge.py undo <unit_id>
 ```
 
-写入统一经 `evolution/runtime/eventstore.py` 的 append-only 事件 + 原子投影；`events.jsonl` 为事件轨迹，不是可召回单元。
+写入统一经 `resources/eventstore.py` 的 append-only 事件 + 原子投影；`events.jsonl` 为事件轨迹，不是可召回单元。
 
 ## 启动方式约定
 

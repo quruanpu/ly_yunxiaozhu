@@ -1,6 +1,6 @@
 {
   "name": "leyao-botskill",
-  "version": "4.0.0",
+  "version": "7.4.0",
   "description": "乐药业务智能技能：原生 BM25 内核 + 五层架构（L1 入口 / L2 任务处理 / L3 自我进化 / L4 资源协调 / L5 版本维护）+ 取数核心层与扩展后备层能力分级——取数覆盖出库金额/成本优势率/客户欠款/客户标签/打标/促销毛利/SCM/PMS/BI 口径查询与系统操作，扩展覆盖复盘汇报/目标拆解/HTML 汇报/思维模型/公共技能清单，零依赖零 Docker",
   "layers": [
     {
@@ -16,12 +16,17 @@
     {
       "id": "task",
       "path": "task/",
-      "role": "任务处理层：干活资产的物理本体（数据查询：契约/查询引擎/数据区 + 扩展资源）"
+      "role": "任务处理层：干活资产的物理本体（默认信息库 / 数据查询：契约/查询引擎/数据区 / 扩展资源）"
+    },
+    {
+      "id": "default_info",
+      "path": "task/默认信息库/",
+      "role": "L2 默认信息库：线上知识自动拉取落盘+回池核验（task三分区之一）"
     },
     {
       "id": "evolution",
       "path": "evolution/",
-      "role": "自我进化层：原生内核（纯标准库）——统一单元注册 + BM25 召回 + 沉淀判据；含 register/runtime/loader + eventstore(append-only事件+纯函数投影+原子落盘) + evolution_bridge(feedback→credit桥接/undo回滚) + UNIT_SCHEMA.md + DISTILL_RULES.md；七环闭环；池地址注册表在 loader/registry.json"
+      "role": "自我进化层：原生内核（纯标准库）——统一单元注册 + BM25 召回 + 沉淀判据；含 register/runtime + evolution_bridge(feedback→credit桥接/undo回滚) + UNIT_SCHEMA.md + DISTILL_RULES.md；七环闭环；池地址注册表在 task/默认信息库/registry.json"
     },
     {
       "id": "resources",
@@ -37,13 +42,13 @@
   "data_boundary": {
     "built_in": ["task/", "evolution/", "resources/", "references/", "SKILL.md", "manifest.json", "version/"],
     "external": "LEYAO_SEED_HOME（Windows 默认 %LOCALAPPDATA%\\leyao-seed，macOS ~/Library/Application Support/leyao-seed，Linux $XDG_DATA_HOME/leyao-seed；必须绝对路径）",
-    "generated": "LEYAO_SEED_HOME/data/inbox/*.json（统一单元持续进化，技能更新不覆盖）；data/index/ 索引库；cache/ 可重建缓存；_backup/ 一次性迁移快照",
+    "generated": "LEYAO_SEED_HOME/data/knowledge/*.json（可召回单元）+ data/meta/（archive/feedback/events，技能更新不覆盖）；data/index/ 索引库；cache/ 可重建缓存；_backup/ 一次性迁移快照",
     "rule": "换一台机器就变的东西，不进技能包"
   },
   "os": {
     "engine": "v4 统一 BM25+bigram（core.py 单一实现，recall.py 唯一引擎，只保留 recall 命令）",
     "model": "开放进化底座：统一可描述单元 {description,trigger,payload,tags,others}",
-    "lifecycle": "注册→召回→使用(credit 全池)→反馈→蒸馏→归档→退役，全链路闭环已验证",
+    "lifecycle": "注册→召回→使用(credit 全池)→反馈→蒸馏→归档→退役→回滚，八环闭环已验证",
     "boundary": "语义进 OS，本体留 L2",
     "v4_features": ["索引缓存(cache/index.json,资产hash失效)", "近重复抑制(Jaccard 0.58,标duplicate_of不删)", "evidence(corpus_missing/query_mismatch)", "内嵌eval(强断言)", "退役/漂移降权"],
     "evidence": "五层架构（L1-L5），包内无外部工作区引用，构建原则由 eval 守门"

@@ -22,20 +22,20 @@ Leyao_BotSkill/                      ← 技能根 = 本包，唯一正版
 │   │   ├── 契约/
 │   │   │   ├── references/          口径与 API 契约文档（按板块分目录）
 │   │   │   └── scripts/             执行器薄包装：DOC + ACTIONS
-│   │   ├── 查询引擎/                基础 / 字段库 / 建索引 / 初始化 / 自检 / 改造校验 / 反查字段中文名 / 执行器核心
-│   │   └── 数据区/                  schema.sql · data.sql · 索引源.schema.json · README.md
+│   │   ├── 查询引擎/                基础 / 建结构库 / 结构查询 / 执行器核心 / 文件解密
+│   │   └── 数据区/                  结构库.db（随包只读满库，字段全量入库）· 结构库.schema.sql
+│   ├── 默认信息库/                 线上知识自动拉取落盘（sync）+ 回池核验（read）+ client/配置
 │   └── 扩展资源/方法论/             复盘汇报 / HTML / 思维模型 / 公共技能 / 公共经验 / 目标拆解 / 维护
 ├── evolution/                       L3 自我进化层：注册→召回→使用→反馈→蒸馏→归档→退役
 │   ├── runtime/                     core · recall · session · ingest · memos_client · eval · disable
-│   ├── register/                    register_task · sync_pool · verify_integrity
-│   ├── loader/                      pool-api.md · registry.json（池地址唯一源）
-│   │   └── scripts/                 hub.py（回池）· registry.py（读取注册表）· pool.py · common.py
+│   ├── register/                    register_task · verify_integrity
 │   ├── UNIT_SCHEMA.md              统一单元规范
 │   ├── DISTILL_RULES.md            蒸馏判据
 │   └── EVOLUTION.md                变更记录
 ├── resources/                       L4 资源协调层（中立，不依赖其他层）
 │   ├── paths.py                     用户区路径唯一权威（三平台 + override，调用时求值）
-│   └── migrate_userarea.py          一次性用户区迁移（只读计划 / --execute）
+│   ├── migrate_userarea.py          一次性用户区迁移（只读计划 / --execute）
+│   └── eventstore.py               事件化落盘服务（append事件+投影+原子写）
 └── version/                         L5 版本维护层
     ├── VERSION.md                   版本事实入口（eval 读「当前版本：x.y.z」）
     ├── MAINTENANCE.md               本手册
@@ -54,8 +54,9 @@ LEYAO_SEED_HOME/                     ← 唯一 HOME；未设置时按平台默�
                                         macOS    ~/Library/Application Support/leyao-seed/
                                         Linux    $XDG_DATA_HOME/leyao-seed/
 ├── data/                            ← 需持久化，升级不覆盖
-│   ├── inbox/*.json                 L3 统一语义单元 + 单一 archive.json + feedback.jsonl
-│   └── index/                       L2 五层索引：索引.db（doc/field/concept/alias/fts/meta）
+│   ├── knowledge/*.json             L3 可召回单元 + session/distilled/cases
+│   ├── meta/                        archive.json + feedback.jsonl + events.jsonl
+│   └── index/                       用户区运行时产物（baseline/backup/cache；历史索引.db 仅存量保留）
 │       ├── 索引源.json              doc↔exe 映射 + doc_hash / exe_hash（守门锚点）
 │       └── baseline/ · backup/      回滚快照（SQLite 三元组同进同出）
 ├── cache/                           ← 可重建，可整体删除
@@ -79,7 +80,7 @@ LEYAO_SEED_HOME/                     ← 唯一 HOME；未设置时按平台默�
 |---|---|---|---|---|---|
 | L1 | 入口层 | `SKILL.md` + `references/` + `manifest.json` | 路由、五层导航、稳定锚点、按需指针 | 用户/Agent → L2/L3 | 锚点可解析、路由指针有效、无孤儿文档、命令路径可达 |
 | L2 | 任务处理层 | `task/` | 接任务(名词) → 处理取数(动词)，不存语义 | L1 → L3 注册 / 业务系统 | 执行器 DOC 指针有效性 + ACTIONS 三层守门 |
-| L3 | 自我进化层 | `evolution/` | 注册→召回→使用→反馈→蒸馏→归档→退役 | L1 命令 → L2 执行器 | eval 强断言守门；池地址收归 loader/registry.json 单一源 |
+| L3 | 自我进化层 | `evolution/` | 注册→召回→使用→反馈→蒸馏→归档→退役 | L1 命令 → L2 执行器 | eval 强断言守门；池地址收归 task/默认信息库/registry.json 单一源 |
 | L4 | 资源协调层 | `resources/` | 用户区路径权威 + 一次性迁移（中立，不参与数据流） | L2/L3 → 委托 paths | 零反向依赖 + 三平台行为探针 + 迁移隔离目录测试 |
 | L5 | 版本维护层 | `version/` | 版本事实 + 结构/层级/依赖/更新 + 构建原则 + 禁止绕过 | 维护者 → L1 版本同步 | 三处版本一致性 + 文档无外部工作区引用断言 |
 
@@ -146,7 +147,7 @@ memos_client execute
 python -m pip install requests pillow openpyxl msoffcrypto-tool
 
 # 验证（自检会正确探测 site-packages，且能识别 -S 的影响）
-python -S task/数据查询/查询引擎/自检.py
+python -S task/数据查询/查询引擎/建结构库.py --check
 ```
 
 - 权限受限时加 `--user`；企业内网优先走 §3.5 的镜像源。
@@ -266,7 +267,7 @@ ipconfig /flushdns
 ### 4.4 版本升级流程（维护者）
 
 1. 改代码/文档 → 跑 `python -S evolution/runtime/eval.py`，全部断言须通过。
-2. 若改了契约文档或执行器 → 先 `python -S task/数据查询/查询引擎/建索引.py` 全量重建，再 `初始化.py --import` + `--dump`，确认 `建索引.py --check` 显示 `stale=false`（`exe_hash` 守门依赖这一步）。
+2. 若改了契约文档或执行器 → 按 eval 提示核对结构库：`python -S task/数据查询/查询引擎/建结构库.py --check`（版本/结构/DDL指纹/数据就绪一致）。随包库为满库、无包内生成器，损坏须换包恢复，不要对随包库跑 `--build --force`。
 3. 三处版本同步：`SKILL.md` frontmatter `version:`、`manifest.json` `version`、`version/VERSION.md` 的「当前版本：x.y.z」。
 4. 在 `evolution/EVOLUTION.md` 追加一行变更记录。
 5. 再跑一次 eval（版本一致性断言会校验三处；不一致即退出码 1）。
@@ -277,7 +278,13 @@ ipconfig /flushdns
 |---|---|
 | 代码改坏 | 代码退回上一版本号；用户区不需要动 |
 | 用户区索引改坏 | 用 `<LEYAO_SEED_HOME>/data/index/backup/` 内变更前的快照覆盖 `data/index/`（初始化与重建脚本自动写入该目录） |
-| L3 语义单元改坏 | 用 `<LEYAO_SEED_HOME>/_backup/migrate_v1/` 或变更前人工备份的 inbox 快照覆盖 `data/inbox/` |
+| L3 语义单元改坏 | 用 `<LEYAO_SEED_HOME>/_backup/migrate_v1/` 或变更前人工备份的快照覆盖 `data/knowledge/` |
 | hosts 钉 IP 出问题 | 用 §3.5 的还原命令恢复备份 |
 
 > `data/index/backup/` 由初始化/重建脚本自动写入；inbox 快照由维护者在变更前自行备份，或取 `_backup/migrate_v1/` 的迁移快照。回滚选变更时间点之前的那一份，不跨版本混用。SQLite 回滚必须连同 `-wal`/`-shm` 三元组一起恢复，禁止手工删除 WAL 文件。
+
+### 4.6 线上库与反馈闭环运维
+
+- **每周（人手动，agent 无状态不定时）**：`python -S task/默认信息库/friction_triage.py --since 7` 生成分流清单（`telemetry/triage.json`），按 suggested_route 处理卡点：补知识走 feedback reject+distill，补经验走 post_case 候选+口令晋升，改代码走版本改造。
+- **每天首次**：`sync.py` 已并入埋点出站（`telemetry_sync.drain()`），无需额外调度。
+- **线上库回滚**：禁止对含 feedback/credit 的历史直接 replay（会翻倍）；按 §4.5 的用户区快照覆盖 + 事件日志截断到回滚点，再从空态 `project()` 重建。代码包与用户数据分开回滚。

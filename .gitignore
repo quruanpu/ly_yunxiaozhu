@@ -17,3 +17,6 @@ TEST_REPORT.md
 .idea/
 .DS_Store
 Thumbs.db
+
+# WorkBuddy 本地运行数据（非技能本体，不随版本分发）
+.workbuddy/

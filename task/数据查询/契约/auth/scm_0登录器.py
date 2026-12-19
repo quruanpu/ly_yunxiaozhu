@@ -1410,12 +1410,14 @@ def run_login_dialog(
                 time.sleep(0.1)
 
     def worker() -> None:
-        core = LoginFlow(
-            on_qr=lambda png: evt_q.put(("qr", png)),
-            on_stage=lambda stage, message: evt_q.put(("stage", (stage, message))),
-            is_aborted=lambda: cancel["v"] or back["v"],
-        )
+        core = None
         try:
+            # 构造也纳入 try：依赖缺失/初始化失败时异常能回传主线程，避免验证码永远"加载中"
+            core = LoginFlow(
+                on_qr=lambda png: evt_q.put(("qr", png)),
+                on_stage=lambda stage, message: evt_q.put(("stage", (stage, message))),
+                is_aborted=lambda: cancel["v"] or back["v"],
+            )
             core.begin()
             while True:
                 if cancel["v"]:
@@ -1480,7 +1482,8 @@ def run_login_dialog(
         except BaseException as exc:  # noqa: BLE001 —— 线程内异常回传主线程
             result["error"] = exc
         finally:
-            core.close()
+            if core is not None:
+                core.close()
             evt_q.put(("done", None))
 
     btn.configure(command=on_submit_click)
@@ -1550,10 +1553,16 @@ def check_env() -> dict[str, Any]:
         "ok": True,
         "python": sys.version.split()[0],
         "gui": None,
+        "requests": bool(requests is not None),
         "credentialDir": str(_data_home()),
         "fix": None,
         "next": f"python {_SELF} --reuse（登录）｜--status（只验证）",
     }
+    if requests is None:
+        out.update(ok=False, fix="缺少 requests：请用带 site-packages 的 Python 运行（不要加 -S），"
+                   "或 pip install requests",
+                   next="修复依赖后重新运行 --check")
+        return out  # 依赖缺失优先报，不进后续 GUI 检查
     try:
         import tkinter  # noqa: F401
         out["gui"] = "tkinter（标准库，已可用）"
@@ -1613,6 +1622,14 @@ def main(argv: list[str] | None = None) -> int:
             )
             emit(result)
             return 0 if result["authenticated"] else 1
+
+        # 依赖预检：缺 requests/tkinter 时明确报错退出，不进 GUI（避免 worker 线程崩溃导致验证码永远"加载中"）
+        env = check_env()
+        if not env.get("ok"):
+            emit({"ok": False, "authenticated": False,
+                  "error": {"code": "ENV_NOT_READY", "message": env.get("fix") or "运行环境缺失",
+                            "detail": env, "retryable": False}})
+            return 1
 
         credential = get_credential(
             force_relogin=not args.reuse,

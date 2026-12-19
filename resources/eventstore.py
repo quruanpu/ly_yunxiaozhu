@@ -5,7 +5,7 @@
 设计原则（榫卯）：
 - 写者只调 commit(事件)，不碰文件路径（路径知识单点在此）
 - 投影器纯函数(events+state→state)，产出与现状字节一致的 inbox json
-- 消费者(recall)零改动：读同样的 inbox/*.json
+- 消费者(recall)零改动：读同样的 knowledge/*.json
 - 5硬约束：锁内读seq不缓存/upcast按事件版本索引/批量写盘/os.replace原子/投影纯函数
 """
 from __future__ import annotations
@@ -13,7 +13,9 @@ import json, os, time
 from pathlib import Path
 from resources import paths
 
-EVENTS = "events.jsonl"
+# 单一权威：逻辑名常量定义在 resources/paths.py，这里只取别名（不重复字面量）
+LOGICAL_ARCHIVE = paths.ARCHIVE_LOGICAL
+LOGICAL_FEEDBACK = paths.FEEDBACK_LOGICAL
 
 class _Lock:
     """跨平台独占锁（退避重试版；Windows删除挂起会短暂Access Denied）。"""
@@ -41,12 +43,12 @@ class _Lock:
             except OSError: pass
 
 def _events_path() -> Path:
-    return paths.inbox_dir() / EVENTS
+    return paths.events_file()
 
 def append(events: list[dict], *, locked: bool = False) -> int:
     """append事件（锁内读尾部seq+批量+fsync），返回起始seq。
     locked=False 时自行加锁；locked=True 时由调用方(commit)持锁，避免嵌套锁死锁。"""
-    p = _events_path(); paths.inbox_dir().mkdir(parents=True, exist_ok=True)
+    p = _events_path(); p.parent.mkdir(parents=True, exist_ok=True)
     def _do():
         # 崩溃残行修复：若尾部有不完整JSON行，先截断，避免新事件粘连被跳过
         if p.exists():
@@ -96,10 +98,18 @@ def read_all() -> list[dict]:
     return out
 
 def atomic_write(path: Path, data):
-    """os.replace原子落盘：JSON数组 indent=1 / JSONL 每行一条，与现状字节一致。"""
-    # P0-2: 强制 basename 校验，阻断 ../ 与绝对路径逃逸（与 paths.inbox_file 同策）
-    if path.parent.resolve() != paths.inbox_dir().resolve() or path.name != Path(path.name).name:
-        raise ValueError(f"atomic_write: 非法目标路径: {path}")
+    """os.replace原子落盘：JSON数组 indent=1 / JSONL 每行一条，与现状字节一致。
+
+    统一模型：path 由 file_path(逻辑名) 产出，此处只做"必须落在 data 根内"的护栏。
+    """
+    root = paths.data_dir().resolve()
+    try:
+        path.resolve().relative_to(root)
+    except ValueError:
+        raise ValueError(f"atomic_write: 非法目标路径(越出 data 根): {path}")
+    if path.name != Path(path.name).name:
+        raise ValueError(f"atomic_write: 非法文件名: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix('.tmp')
     if path.name.endswith('.jsonl'):
         tmp.write_text(''.join(json.dumps(x, ensure_ascii=False) + '\n' for x in data), encoding='utf-8')
@@ -128,17 +138,47 @@ def _apply_upcast(e):
 def _upsert_file(st, e):
     st[e['file']] = e['units']
 
+@when('merge_file')
+def _merge_file(st, e):
+    """按 id 增量合并（G-Set ∪ LWW-Register）：保留历史、幂等、回放字节一致。
+
+    - 合并键：others.case_id 优先，其次 id。
+    - 版本键：event 的 ver（确定性字符串，调用方给 updated_at#hash）；禁止 time.time()。
+    - 同键：取版本较大者；相同版本取内容 sha256 较大者（确定性 tie-break，不用内置 hash）。
+    - 结果按 id 排序，保证任意到达顺序回放字节一致。
+    """
+    import hashlib
+    key = lambda u: str((u.get('others') or {}).get('case_id') or u.get('id') or '')
+    digest = lambda u: hashlib.sha256(
+        json.dumps(u, ensure_ascii=False, sort_keys=True).encode('utf-8')).hexdigest()
+    inc = e.get('units') or []
+    cur = list(st.get(e['file']) or [])
+    idx = {key(u): u for u in cur}
+    for u in inc:
+        k = key(u)
+        if not k:
+            continue
+        old = idx.get(k)
+        if old is None:
+            idx[k] = u
+            continue
+        ov = str(e.get('ver') or (u.get('others') or {}).get('version') or '')
+        oldv = str((old.get('others') or {}).get('version') or '')
+        if ov > oldv or (ov == oldv and digest(u) >= digest(old)):
+            idx[k] = u
+    st[e['file']] = [idx[k] for k in sorted(idx)]
+
 @when('archive_append')
 def _archive_append(st, e):
-    cur = st.get('archive.json', [])
+    cur = st.get(LOGICAL_ARCHIVE, [])
     ids = {a.get('id') for a in cur}
     for a in e['entries']:
         if a.get('id') not in ids: cur.append(a); ids.add(a.get('id'))
-    st['archive.json'] = cur
+    st[LOGICAL_ARCHIVE] = cur
 
 @when('feedback_append')
 def _feedback_append(st, e):
-    st.setdefault('feedback.jsonl', []).append(e['entry'])
+    st.setdefault(LOGICAL_FEEDBACK, []).append(e['entry'])
 
 @when('mutate')
 def _mutate(st, e):
@@ -155,25 +195,48 @@ def project(events: list[dict]) -> dict:
     st = {}
     for e in events:
         e = _apply_upcast(e)
-        if e['type'] not in _HANDLERS and e['type'] == 'credit_apply':
-            import evolution_bridge  # 懒加载注册 handler，避免 import 环
         h = _HANDLERS.get(e['type'])
         if h: h(st, e)
     return st
 
+
+@when('credit_apply')
+def _credit_apply(st, e):
+    """投影：把 use_count 增 1 写回来源文件（按 unit_id 定位）。"""
+    uid = e["unit_id"]
+    for name, data in list(st.items()):
+        if not name.endswith(".json") or name == paths.ARCHIVE_LOGICAL:
+            continue
+        if not isinstance(data, list):
+            continue
+        for u in data:
+            if isinstance(u, dict) and u.get("id") == uid:
+                others = u.setdefault("others", {})
+                others["use_count"] = int(others.get("use_count") or 0) + 1
+                return
+
 def _load_current() -> dict:
-    """从当前inbox加载所有json作为投影基线（兼容存量，无事件时零变化）。"""
+    """从 data 根递归加载所有 json/jsonl 作为投影基线，key=逻辑名（相对 data 根路径）。
+
+    逻辑名自带目录命名空间，同名文件在不同目录不互相覆盖。
+    """
     st = {}
-    for f in paths.inbox_dir().glob('*'):
+    root = paths.data_dir()
+    if not root.exists():
+        return st
+    for f in root.rglob('*'):
         if not f.is_file() or f.suffix not in ('.json', '.jsonl'):
             continue
         if f.is_symlink():  # G7: 拒绝符号链接，防逃逸出用户区
             continue
+        logical = f.relative_to(root).as_posix()
+        if logical.startswith('index/'):  # 索引分区不是投影单元
+            continue
         try:
             if f.name.endswith('.jsonl'):
-                st[f.name] = [json.loads(l) for l in f.read_text(encoding='utf-8').splitlines() if l.strip()]
+                st[logical] = [json.loads(l) for l in f.read_text(encoding='utf-8').splitlines() if l.strip()]
             else:
-                st[f.name] = json.loads(f.read_text(encoding='utf-8'))
+                st[logical] = json.loads(f.read_text(encoding='utf-8'))
         except Exception: pass
     return st
 
@@ -186,7 +249,7 @@ def replay():
         h = _HANDLERS.get(e['type'])
         if h: h(st, e)
     for name, data in st.items():
-        atomic_write(paths.inbox_dir()/name, data)
+        atomic_write(paths.file_path(name), data)
     return len(evs)
 
 def mutate(filename: str, fn, *, dry_run: bool = False):
@@ -195,8 +258,8 @@ def mutate(filename: str, fn, *, dry_run: bool = False):
     根治"锁外读全量快照+锁内全量替换"的丢失更新（8并发disable曾只存活1/8）。
     fn 是纯函数：接收当前文件数据，返回修改后的数据。
     """
-    p = _events_path(); paths.inbox_dir().mkdir(parents=True, exist_ok=True)
-    target = paths.inbox_file(filename)  # P0-2: 复用 basename 校验
+    p = _events_path(); p.parent.mkdir(parents=True, exist_ok=True)
+    target = paths.file_path(filename)  # 统一模型：逻辑名直接拼路径
     with _Lock(p.with_suffix('.lock')):
         st = _load_current()
         cur = st.get(filename, [] if filename.endswith('.jsonl') else [])
@@ -215,7 +278,7 @@ def mutate(filename: str, fn, *, dry_run: bool = False):
 
 def commit(events: list[dict]):
     """写者统一入口：append事件 + 增量投影落盘（同一把锁内，防并发覆盖）。"""
-    p = _events_path(); paths.inbox_dir().mkdir(parents=True, exist_ok=True)
+    p = _events_path(); p.parent.mkdir(parents=True, exist_ok=True)
     with _Lock(p.with_suffix('.lock')):
         append(events, locked=True)
         # 增量投影：只重放新事件到当前状态
@@ -224,11 +287,9 @@ def commit(events: list[dict]):
         st = copy.deepcopy(before)
         for e in events:
             e = _apply_upcast(e)
-            if e['type'] not in _HANDLERS and e['type'] == 'credit_apply':
-                import evolution_bridge  # 懒加载注册 handler
             h = _HANDLERS.get(e['type'])
             if h: h(st, e)
         # 通用写回：只写投影后真正变化的文件（正确处理 credit_apply 无 file 字段的情况）
         for name, data in st.items():
             if data != before.get(name):
-                atomic_write(paths.inbox_dir()/name, data)
+                atomic_write(paths.file_path(name), data)

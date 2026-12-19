@@ -47,11 +47,11 @@ def _archived_ids(archive_path: Path) -> set[str]:
 def _scan_units():
     """返回 [(unit, origin_file)]；范围与 recall.load_units 的文件集一致，
     但不做 archived/duplicate 过滤（这样才能禁用当前仍可见的单元）。"""
-    inbox = paths.inbox_dir()
+    root = paths.knowledge_dir()
     out = []
-    if not inbox.exists():
+    if not root.exists():
         return out
-    for f in sorted(inbox.glob("*.json")):
+    for f in sorted(root.rglob("*.json")):
         if "archive" in f.name or f.name == "feedback.jsonl":
             continue
         try:
@@ -132,14 +132,14 @@ def disable(unit_ident: str, *, reason: str = "", dry_run: bool = False) -> dict
                 "warning": None if _archive_ok else "archive.json 损坏，实际执行将被拒绝"}
 
     # 锁内读-改-写：根治并发丢失更新（原锁外读快照+锁内全量替换会丢 tombstone）。
-    import eventstore
+    from resources import eventstore
     def _add(entries):
         if not isinstance(entries, list):
             raise ValueError("archive_invalid_shape")
         if any(a.get("id") == uid for a in entries):
             return None  # 幂等：已禁用则不重复
         return entries + [tomb]
-    r = eventstore.mutate("archive.json", _add)
+    r = eventstore.mutate(paths.ARCHIVE_LOGICAL, _add)
     if not r.get("ok"):
         return {"ok": False, "error": r.get("error"), "written": False}
     return {"ok": True, "id": uid, "written": True,

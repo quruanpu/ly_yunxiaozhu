@@ -51,7 +51,7 @@
 | 判据（本文档）| ✅ 定义完成，agent 按此判断什么值得沉淀 |
 | feedback 回写 | ✅ `runtime feedback` 写 feedback.jsonl（带时间戳）|
 | 纠错自动蒸馏 | ✅ `runtime distill` 把 reject+note 转成新单元 + 归档旧口径 |
-| 归档过滤 | ✅ `recall`（含 `query` 别名）跳过 archived 单元（含重复口径一起归档）|
+| 归档过滤 | ✅ `recall` 跳过 archived 单元（含重复口径一起归档）；`query` 兼容别名已移除（eval 守门）|
 | 幂等 | ✅ 按 query+note 签名去重，重复跑不产生新单元 |
 | 沉淀执行 | ⚠️ 半自动：agent 判据执行 + 纠错自动蒸馏；非纠错类仍需人工写单元 |
 
@@ -63,5 +63,5 @@ feedback "<原问句>" --verdict reject --note "<正确口径>"
   → 重复 distill：processed=0（幂等）
 ```
 
-**产物**：用户区 `data/inbox/distilled_units.json`（新单元）+ `data/inbox/archive.json`（单一归档记录，与 `session.correct` 共用，可追溯）。
+**产物**：用户区 `data/knowledge/distilled_units.json`（新单元）+ `data/meta/archive.json`（单一归档记录，与 `session.correct` 共用，可追溯）。
 两者都不改原始 inbox 文件——随时可删回滚。

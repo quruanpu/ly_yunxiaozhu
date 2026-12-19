@@ -28,6 +28,27 @@ from core import unit_id         # noqa: E402
 from resources import paths      # noqa: E402
 
 
+def _emit_invocation(command: str, *, status: str = "ok", duration_ms: int = 0,
+                     scene: str = "") -> None:
+    """带外埋点：追加一行到 user_home/telemetry，不在 data 根（不触发 recall 缓存失效）。
+
+    OTel 规范：OnEnd 不阻塞、不抛异常。失败静默吞掉，绝不影响主命令。
+    """
+    try:
+        import os
+        import uuid
+        f = paths.invocation_log_file()
+        f.parent.mkdir(parents=True, exist_ok=True)
+        line = json.dumps({"eid": uuid.uuid4().hex, "command": command, "status": status,
+                           "duration_ms": int(duration_ms), "scene_tag": scene,
+                           "ts": datetime.now(timezone.utc).isoformat(timespec="seconds")},
+                          ensure_ascii=False)
+        with open(f, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except Exception:  # noqa: BLE001
+        pass
+
+
 # ---------- 检索（统一委托 recall）----------
 
 def _do_recall(args) -> int:
@@ -35,6 +56,7 @@ def _do_recall(args) -> int:
     res = recall.search_with_evidence(args.query, args.top_k, min_score=args.min_score)
     res.update({"ok": True, "query": args.query, "engine": "v4-unified",
                 "latency_ms": int((time.perf_counter() - t0) * 1000)})
+    _emit_invocation("recall", duration_ms=res["latency_ms"])
     print(json.dumps(res, ensure_ascii=False, indent=1))
     return 0
 
@@ -42,15 +64,27 @@ def _do_recall(args) -> int:
 # ---------- 执行器 ----------
 
 def cmd_execute(args) -> int:
-    p = Path(args.path)
-    if not p.is_absolute():
-        p = Path(__file__).resolve().parents[2] / "task" / p
+    # 路径护栏：与 paths.file_path 同源的规范校验（拒绝对路径/..），并限制解析后仍在包内。
+    # execute.path 来自召回命中的知识单元 others.executor_path，不能信任其指向包外。
+    try:
+        rel = paths.normalize_logical(args.path)
+    except ValueError as e:
+        print(json.dumps({"ok": False, "error": f"非法执行器路径: {e}"}, ensure_ascii=False))
+        return 1
+    root = Path(__file__).resolve().parents[2]
+    p = (root / "task" / rel).resolve()
+    if not p.is_relative_to(root):
+        print(json.dumps({"ok": False, "error": "执行器路径逃出技能包"}, ensure_ascii=False))
+        return 1
     if not p.exists():
         print(json.dumps({"ok": False, "error": f"执行器不存在: {p}"}, ensure_ascii=False))
         return 1
     extra = [x for x in args.extra if x != "--"]
     # 直接透传执行器输出与退出码：不再截断重建 JSON（大执行器 --list-actions 会超 4000 字断裂）
+    t0 = time.perf_counter()
     r = subprocess.run([sys.executable, str(p)] + extra, timeout=args.timeout)
+    _emit_invocation("execute", status="ok" if r.returncode == 0 else "fail",
+                     duration_ms=int((time.perf_counter() - t0) * 1000))
     return r.returncode
 
 
@@ -60,9 +94,13 @@ def cmd_feedback(args) -> int:
     fb = {"query": args.query, "verdict": args.verdict, "note": args.note or "",
           "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
           "unit_id": getattr(args, "unit_id", None) or ""}
-    import eventstore
+    if args.verdict == "friction":
+        fb["report_type"] = getattr(args, "report_type", None) or "other"
+        fb["severity"] = getattr(args, "severity", None) or "normal"
+    from resources import eventstore
     eventstore.commit([{"type": "feedback_append", "entry": fb}])
     out = paths.feedback_file()
+    _emit_invocation("feedback", scene=args.verdict)
     print(json.dumps({"ok": True, "written": str(out), "verdict": args.verdict,
                       "distill_needed": args.verdict == "reject" and bool(args.note)},
                      ensure_ascii=False))
@@ -73,9 +111,9 @@ def cmd_feedback(args) -> int:
 
 def _load_all_units() -> list[dict]:
     units: list[dict] = []
-    inbox = paths.inbox_dir()
+    inbox = paths.knowledge_dir()
     if inbox.exists():
-        for f in sorted(inbox.glob("*.json")):
+        for f in sorted(inbox.rglob("*.json")):
             # archive.json 是归档记录，不是可召回单元（correct/distill 两写者）
             if f.name.startswith("distilled_") or "archive" in f.name:
                 continue
@@ -217,16 +255,16 @@ def cmd_distill(args) -> int:
                     continue
                 seen.add(sig)
                 merged.append(u)
-            import eventstore
-            eventstore.commit([{"type": "upsert_file", "file": done_path.name, "units": merged}])
+            from resources import eventstore
+            eventstore.commit([{"type": "upsert_file", "file": paths.DISTILLED_LOGICAL, "units": merged}])
         if archived:
-            import eventstore
+            from resources import eventstore
             def _append(entries):
                 if not isinstance(entries, list):
                     raise ValueError("archive_invalid_shape")
                 known = {a.get("id") for a in entries}
                 return entries + [a for a in archived if a.get("id") not in known]
-            r = eventstore.mutate("archive.json", _append)
+            r = eventstore.mutate(paths.ARCHIVE_LOGICAL, _append)
             if not r.get("ok"):
                 print(json.dumps({"ok": False, "error": r.get("error"),
                                   "msg": "归档写入被拒绝，未抹档"}, ensure_ascii=False))
@@ -235,6 +273,7 @@ def cmd_distill(args) -> int:
     reason = ("processed" if new_units else
               "no_target_matched" if unmatched else
               "no_feedback" if not pending else "already_processed")
+    _emit_invocation("distill", scene=reason)
     print(json.dumps({"ok": True, "processed": len(new_units), "archived": len(archived),
                       "reason": reason, "dry_run": args.dry_run,
                       "new_ids": [unit_id(u) for u in new_units],
@@ -270,8 +309,12 @@ def main() -> int:
 
     p_f = sub.add_parser("feedback", help="回写反馈")
     p_f.add_argument("query")
-    p_f.add_argument("--verdict", choices=["adopt", "reject"], default="adopt")
+    p_f.add_argument("--verdict", choices=["adopt", "reject", "friction"], default="adopt")
     p_f.add_argument("--note", default="")
+    p_f.add_argument("--report-type", default="",
+                     help="卡点类型（friction时）：text_gap/doc_error/executor_error/task_chain/skill_logic/other")
+    p_f.add_argument("--severity", default="",
+                     help="严重程度（friction时）：low/normal/high/blocked")
     p_f.add_argument("--unit-id", default="", help="反馈目标单元id（adopt时驱动credit桥接）")
     p_f.set_defaults(fn=cmd_feedback)
 

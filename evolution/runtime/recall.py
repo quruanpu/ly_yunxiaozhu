@@ -51,7 +51,7 @@ def is_duplicate(unit: dict) -> bool:
 
 def _archived_ids() -> set[str]:
     """统一读单一归档文件 archive.json（correct/distill 两个合法写者）。"""
-    p = paths.inbox_dir() / "archive.json"
+    p = paths.archive_file()
     if not p.exists():
         return set()
     try:
@@ -66,10 +66,10 @@ def load_units(*, include_duplicates: bool = False) -> list[dict]:
     archived = _archived_ids()
     units: list[dict] = []
     seen: set[str] = set()
-    inbox = paths.inbox_dir()
-    if not inbox.exists():
+    root = paths.knowledge_dir()
+    if not root.exists():
         return units
-    for f in sorted(inbox.glob("*.json")):
+    for f in sorted(root.rglob("*.json")):
         if "archive" in f.name or f.name == "feedback.jsonl":
             continue
         try:
@@ -117,12 +117,15 @@ def _assets_version() -> str:
     缓存里的 docs/df 就过期；旧实现只 hash 资产，改分词后静默沿用旧 token。
     """
     h = hashlib.sha1()
-    inbox = paths.inbox_dir()
-    if inbox.exists():
-        for f in sorted(inbox.glob("*.json")):
+    root = paths.data_dir()
+    if root.exists():
+        for f in sorted(root.rglob("*.json")) + sorted(root.rglob("*.jsonl")):
+            if f.is_dir():
+                continue
+            logical = f.relative_to(root).as_posix()   # 全量逻辑名做 hash：重名不同目录不撞
             try:
                 st = f.stat()
-                h.update(f"{f.name}|{st.st_size}|{st.st_mtime_ns};".encode())
+                h.update(f"{logical}|{st.st_size}|{st.st_mtime_ns};".encode())
             except Exception:
                 pass
     # A1：影响索引内容的代码文件按内容 hash（不是 mtime，避免无意义重建）。
@@ -143,7 +146,7 @@ def _load_index() -> dict:
     version 校验覆盖全部 inbox json（含归档），资产变更即失效。
     """
     version = _assets_version()
-    index_cache = paths.cache_dir() / "index.json"
+    index_cache = paths.index_cache_file()
     try:
         c = json.loads(index_cache.read_text(encoding="utf-8"))
         if (c.get("version") == version and "units" in c and "docs" in c

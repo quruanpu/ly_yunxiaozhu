@@ -118,7 +118,7 @@
 **数据库查询（字段中文对照）**：完整 216 字段中英文对照走字段库；`dyn` 动态字段（如 `unitPrice{N}`）字段库带 `dyn` 元信息，按账号实际档位取，禁止硬编码。
 
 ```bash
-python task/数据查询/查询引擎/字段库.py --search <字段名或中文> --doc d_scm_a1商品列表_摇钱树
+python task/数据查询/查询引擎/结构查询.py <字段名或中文> --doc d_scm_a1商品列表_摇钱树
 ```
 
 
@@ -156,7 +156,7 @@ for page in range(1, (total + pagesize - 1) // pagesize + 1):
     rows += post('/scm-order/wholesaleOrder/wholesaleDetail', body)['data']['results']
 ```
 
-**数据库查询（字段中文对照）**：采购明细 9 字段为通用中文名，**字段库未收录**（`--card wholesaleDetail` 无匹配）；中文含义按上表原始返回直接读，无需查库。
+**数据库查询（字段中文对照）**：采购明细 9 字段为通用中文名，中文含义按上表原始返回直接读，无需查库。
 
 ### 1.3 编辑记录查询
 
@@ -199,7 +199,7 @@ for page in range(1, (total + pageSize - 1) // pageSize + 1):
     rows += post('/scm-goods/wsDrugLog/list', body)['data']['results']
 ```
 
-**数据库查询（字段中文对照）**：编辑记录 16 字段为通用中文名，**字段库未收录**（`--card log_list` 无匹配）；中文含义按上表原始返回直接读。`values` 需按 JSON 解析，`changed` 是「字段:新值」字符串数组。
+**数据库查询（字段中文对照）**：编辑记录 16 字段为通用中文名，中文含义按上表原始返回直接读。`values` 需按 JSON 解析，`changed` 是「字段:新值」字符串数组。
 
 ## 2. 整页参数明细
 
@@ -440,9 +440,9 @@ for page in range(1, (total + pageSize - 1) // pageSize + 1):
 
 | 返回 | 字段库覆盖 | 中文对照方式 |
 |---|---|---|
-| **商品列表 216 字段** | ✅ 已收录（`--card query`） | `python task/数据查询/查询引擎/字段库.py --search <字段名或中文> --doc d_scm_a1商品列表_摇钱树` |
-| **采购明细 9 字段** | ❌ 未收录（`--card wholesaleDetail` 无匹配） | 字段少，中文含义见 §1.22 原始返回表 |
-| **编辑记录 16 字段** | ❌ 未收录（`--card log_list` 无匹配） | 字段少，中文含义见 §1.32 原始返回表 |
+| **商品列表 216 字段** | ✅ 已收录 | `python task/数据查询/查询引擎/结构查询.py <字段名或中文> --doc d_scm_a1商品列表_摇钱树` |
+| **采购明细 9 字段** | ❌ 未收录 | 字段少，中文含义见 §1.22 原始返回表 |
+| **编辑记录 16 字段** | ❌ 未收录 | 字段少，中文含义见 §1.32 原始返回表 |
 
 **动态字段（`unitPrice1~9` 等）**：`getPriceTypes` 返回档位与中文名，禁止硬编码档位数量 / 代号 / 中文名；字段库 `dyn` 元信息给出取法（action + match + name_field）。
 

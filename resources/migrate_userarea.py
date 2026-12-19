@@ -141,7 +141,7 @@ def build_plan(old3: Path, old2: Path, new_home: Path) -> dict:
     src_inbox = old3 / "os-data" / "inbox"
     src_query = old2 / "query"
     src_cache_idx = old3 / "os-data" / "cache" / "index.json"
-    dst_inbox = paths.inbox_dir()
+    dst_inbox = paths.knowledge_dir()
     dst_index = paths.index_dir()
     dst_cache = paths.cache_dir() / "index.json"
 
@@ -250,7 +250,7 @@ def _verify(plan: dict) -> dict:
                    sha256_file(Path(f["dst"])) == f["sha"]
                    for f in plan["files"])
     units = unit_count(Path(plan["legacy_home"]) / "os-data" / "inbox")
-    got_units = unit_count(paths.inbox_dir())
+    got_units = unit_count(paths.knowledge_dir())
     src_db = db_stats(Path(plan["legacy_query_home"]) / "query" / DB_NAME)
     got_db = db_stats(paths.index_dir() / DB_NAME)
     db_ok = (src_db.get("quick_check") == got_db.get("quick_check") == "ok"
@@ -309,7 +309,7 @@ def execute(plan: dict) -> dict:
         json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
 
     copied = _copy_files(plan["files"])
-    merged = _merge_archives(plan["archives"], paths.inbox_dir() / "archive.json")
+    merged = _merge_archives(plan["archives"], paths.archive_file())
     moved = 0
     for b in plan["backups"]:
         src, dst = Path(b["src"]), Path(b["dst"])

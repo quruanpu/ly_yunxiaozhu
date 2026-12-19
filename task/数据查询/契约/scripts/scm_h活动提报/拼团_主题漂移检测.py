@@ -29,13 +29,9 @@ sys.path.insert(0, str(ROOT))
 import 执行器核心 as core                            # noqa: E402
 from resources import paths                         # noqa: E402  统一用户区路径权威
 
-# 基础.py 提供 BASELINE（统一用户区 data/index/baseline），漂移脚本只读其常量
-_s = importlib.util.spec_from_file_location("yb_base", QUERY_ENGINE / "基础.py")
-P = importlib.util.module_from_spec(_s)
-_s.loader.exec_module(P)
-
 # 运行时产物入统一用户区：基线/能力档案属持久数据，报告/引导属可再生缓存
-SNAP_ROOT = P.BASELINE / "活动提报"
+# 路径经唯一权威 paths.py（不经过基础.py 中转）
+SNAP_ROOT = paths.index_dir() / "baseline" / "活动提报"
 OUT = paths.cache_dir() / "活动提报"
 LOGIN = CONTRACT / "auth" / "scm_0登录器.py"
 
